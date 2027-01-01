@@ -125,6 +125,21 @@ class Game
         $this->startRound(0);
     }
 
+    // Le premier arrivé encore connecté peut lancer la partie depuis son téléphone.
+    private function leader(): ?array
+    {
+        foreach ($this->s['players'] as $p) if ($this->online($p['id'])) return $p;
+        return null;
+    }
+
+    public function play(int $pid): void
+    {
+        if (!in_array($this->s['phase'], ['lobby', 'end'], true)) return; // double appui : la partie est déjà lancée
+        if (($this->leader()['id'] ?? null) !== $pid) throw new GameError('Seul le premier arrivé peut lancer la partie.');
+        if ($this->s['phase'] === 'end') $this->stop();
+        $this->start();
+    }
+
     private function startRound(int $i): void
     {
         $this->s['ri'] = $i;
@@ -366,6 +381,12 @@ class Game
         $ranking = $this->ranking();
         foreach ($ranking as $r) if ($r['id'] === $pid) $rank = $r['rank'];
         $v['me'] = ['name' => $me['name'], 'playing' => $me['playing'], 'score' => $me['score'], 'rank' => $rank];
+        if ($v['phase'] === 'lobby' || $v['phase'] === 'end') {
+            $leader = $this->leader();
+            $v['leader'] = ['me' => ($leader['id'] ?? null) === $pid, 'name' => $leader['name'] ?? ''];
+            $v['online'] = count(array_filter($this->s['players'], fn($p) => $this->online($p['id'])));
+            $v['minPlayers'] = self::MIN_PLAYERS;
+        }
         if ($v['phase'] === 'answer' && $me['playing']) {
             $left = $this->todo($pid);
             $v['todo'] = $left ? ['id' => $left[0]['id'], 'q' => $left[0]['q'], 'left' => count($left)] : null;

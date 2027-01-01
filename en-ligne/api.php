@@ -205,6 +205,10 @@ function handle(PDO $db, array $conf, string $action, array $b): array
             $pid = need_player($db, $room, $token);
             return with_room($db, $room, function ($g) use ($pid, $b) { $g->vote($pid, $b['duel'] ?? null, $b['choice'] ?? null); return []; });
 
+        case 'play':
+            $pid = need_player($db, $room, $token);
+            return with_room($db, $room, function ($g) use ($pid) { $g->play($pid); return []; });
+
         // ---------- Hôte ----------
         case 'start':
             return with_room($db, $room, function ($g) { $g->start(); return []; }, $host);

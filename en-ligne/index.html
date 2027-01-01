@@ -81,7 +81,8 @@ function connect(quiet) {
         joinScreen(quiet && version === null ? '' : 'Vous n\'êtes plus dans cette room, ou elle a expiré.');
         return false;
       }
-      if (!v.same) { version = v.v; render(v); }
+      // Hors partie, on redemande tout : le nombre de connectés change sans nouvelle version.
+      if (!v.same) { version = ['lobby', 'end'].includes(v.phase) ? 0 : v.v; render(v); }
       else if (moi.dataset.name) moi.textContent = moi.dataset.name;
     } catch { moi.textContent = 'Reconnexion…'; }
   }, 1000);
@@ -146,13 +147,26 @@ function verdict(v) {
       v.blank.mine && h('p', null, 'Votre vote')));
 }
 
+// Bouton du premier arrivé, ou nom de celui qui peut lancer.
+function playControl(v, label) {
+  if (!v.leader.me) return h('p', null, v.leader.name + ' ou l\'hôte peut lancer la partie.');
+  const missing = v.minPlayers - v.online;
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  return [h('button', { className: 'fort', disabled: missing > 0, onclick: async (e) => {
+    e.target.disabled = true;
+    try { await api('play', { room, token }); refresh(); }
+    catch (x) { err.textContent = x.message; e.target.disabled = false; }
+  } }, label), missing > 0 && h('p', null, `Encore ${missing} joueur${missing > 1 ? 's' : ''} pour commencer.`), err];
+}
+
 function render(v) {
   setClock(v.remaining);
   moi.textContent = moi.dataset.name = v.me.playing ? `${v.me.name} · ${points(v.me.score)} pts` : v.me.name;
   const wait = (k, title, text, extra) => show(k + v.step, h('h1', null, title), text && h('p', null, text), extra);
+  const who = v.leader && `${v.leader.me ? v.online : v.leader.name}|`;
   switch (v.phase) {
-    case 'lobby': return wait('l', 'Vous êtes dans la room', 'L\'hôte va bientôt lancer la partie.',
-      h('p', null, 'À distance ? ', h('a', { href: pageUrl('host.html', room), target: '_blank' }, 'Ouvrez le grand écran'), ' sur un ordinateur.'));
+    case 'lobby': return wait('l' + who, 'Vous êtes dans la room', '', [playControl(v, 'Lancer la partie'),
+      h('p', null, 'À distance ? ', h('a', { href: pageUrl('host.html', room), target: '_blank' }, 'Ouvrez le grand écran'), ' sur un ordinateur.')].flat());
     case 'intro': return wait('i', v.round.name, v.round.announcement);
     case 'answer':
       if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.', rankingList(v));
@@ -163,8 +177,9 @@ function render(v) {
     case 'reveal': return verdict(v);
     case 'scores':
     case 'end':
-      return wait('e', v.me.rank ? (v.me.rank === 1 ? (v.ranking.filter((r) => r.rank === 1).length > 1 ? 'À égalité en tête !' : 'Vous êtes en tête !') : `${v.me.rank}e place`) : 'Classement',
-        v.phase === 'end' ? 'Partie terminée.' : '', rankingList(v));
+      return wait('e' + (who || ''), v.me.rank ? (v.me.rank === 1 ? (v.ranking.filter((r) => r.rank === 1).length > 1 ? 'À égalité en tête !' : 'Vous êtes en tête !') : `${v.me.rank}e place`) : 'Classement',
+        v.phase === 'end' ? 'Partie terminée.' : '',
+        v.phase === 'end' ? [playControl(v, 'Relancer une partie'), rankingList(v)].flat() : rankingList(v));
   }
 }
 
