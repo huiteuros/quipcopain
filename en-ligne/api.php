@@ -18,6 +18,21 @@ function reply(int $code, array $data): never
     exit;
 }
 
+// Explique une panne de base sans révéler d'hôte, de nom ni d'utilisateur.
+function db_error(PDOException $e): string
+{
+    $n = (int) ($e->errorInfo[1] ?? $e->getCode());
+    $why = match ($n) {
+        2002, 2003, 2005, 2006 => 'serveur MySQL introuvable, vérifiez db_host et db_port',
+        1045, 1698 => 'accès refusé, vérifiez db_user et db_pass',
+        1044, 1049 => 'base introuvable ou interdite, vérifiez db_name',
+        1142 => 'cet utilisateur n\'a pas les droits nécessaires sur les tables',
+        1040, 1203, 1226 => 'trop de connexions, réessayez dans un instant',
+        default => str_contains($e->getMessage(), 'could not find driver') ? 'l\'extension PHP pdo_mysql n\'est pas active' : 'consultez le journal d\'erreurs PHP',
+    };
+    return "Base de données : $why (erreur $n).";
+}
+
 // Vérifie le code copains ou admin. Après 20 erreurs dans la même minute, tout essai est refusé.
 function role(PDO $db, array $conf, $code): string
 {
@@ -199,5 +214,5 @@ try {
     reply(400, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log('Quipcopain : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
-    reply(500, ['error' => $e instanceof PDOException ? 'Erreur de base de données. Vérifiez config.php.' : 'Erreur du serveur.']);
+    reply(500, ['error' => $e instanceof PDOException ? db_error($e) : 'Erreur du serveur.']);
 }
