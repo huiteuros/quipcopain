@@ -21,6 +21,7 @@
 </div>
 <div id="reglages" class="reglages" hidden></div>
 <script src="common.js"></script>
+<script src="qr.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const room = roomFromUrl();
@@ -71,8 +72,9 @@ const answersClass = (n) => 'reponses' + (n === 2 ? ' duo' : n > 4 ? ' beaucoup'
 const scenes = {
   lobby: (v) => [
     h('h1', null, 'Quipcopain'),
-    h('p', { className: 'grand' }, 'Sur votre téléphone, allez sur ', h('strong', null, pageUrl('').replace(/^https?:\/\//, '').replace(/\/$/, '')), ' et entrez ce code :'),
+    h('p', { className: 'grand' }, 'Scannez ce QR code, ou allez sur ', h('strong', null, pageUrl('').replace(/^https?:\/\//, '').replace(/\/$/, '')), ' et entrez ce code :'),
     h('div', { className: 'adresse' }, room),
+    qrSvg(pageUrl('', room), 'QR code pour rejoindre la room ' + room),
     v.players.length ? playersList(v, !!hostToken) : h('p', { className: 'grand' }, `En attente des joueurs (${v.minPlayers} minimum).`),
     h('p', null, 'Des idées de questions ? Ajoutez-les sur ', h('strong', null, pageUrl('questions.html').replace(/^https?:\/\//, '')), '.'),
   ],
@@ -93,7 +95,7 @@ const scenes = {
   ],
   reveal: (v) => [
     h('h2', null, v.question),
-    h('div', { className: answersClass(v.result.length) }, v.result.map((r) => h('div', { className: 'reponse' },
+    h('div', { className: answersClass(v.result.length) }, v.result.map((r) => h('div', { className: 'reponse' + (r.percent > 0 && r.percent === Math.max(...v.result.map((o) => o.percent)) ? ' gagnante' : '') },
       r.perfect && h('div', { className: 'coup' }, 'UNANIME !'),
       h('div', { className: 'texte' }, r.text),
       h('div', { className: 'detail' }, h('span', null, r.author), h('span', null, `${r.percent} %  ·  +${points(r.points)}`)),

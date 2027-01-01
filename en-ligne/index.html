@@ -117,7 +117,7 @@ function voteForm(v) {
 }
 
 const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
-  h('li', { className: r.rank === 1 && r.score > 0 ? 'premier' : '' }, h('span', null, r.rank + '.'),
+  h('li', { className: r.mine ? 'moi' : '' }, h('span', null, r.rank + '.'),
     h('span', null, r.mine ? h('strong', null, r.name + ' (vous)') : r.name), h('span', null, points(r.score)))));
 
 function verdictTitle(v) {

@@ -34,14 +34,13 @@ textarea { resize: vertical; }
 .joueurs button { border: 0; padding: 0 .3em; background: none; }
 .reponses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: clamp(14px, 1.6vw, 26px); }
 .reponse { border: 1px solid #aaa; border-radius: 8px; padding: clamp(18px, 2vw, 34px); display: grid; gap: 14px; align-content: start; overflow-wrap: anywhere; }
-.reponse:has(.coup) { background: var(--jaune); border-color: var(--jaune); }
 .reponse .texte { font-weight: 700; font-size: clamp(24px, 2.6vw, 44px); line-height: 1.2; }
 .reponses.beaucoup .texte { font-size: clamp(20px, 1.8vw, 30px); }
 .detail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; font-weight: 600; font-size: clamp(18px, 1.5vw, 26px); }
 .coup { font-weight: 700; font-size: clamp(18px, 1.5vw, 26px); }
 .classement { list-style: none; margin: 0; padding: 0; }
 .classement li { display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; border-bottom: 1px solid var(--trait); padding: .4em .6em; font-size: clamp(20px, 2.1vw, 36px); font-variant-numeric: tabular-nums; }
-.classement li.premier { background: var(--jaune); border-color: var(--jaune); border-radius: 8px; font-weight: 700; }
+.classement li.premier, .classement li.moi { background: var(--jaune); border-color: var(--jaune); border-radius: 8px; font-weight: 700; }
 
 /* ---------- Réglages ---------- */
 .reglages { max-width: 960px; margin: 0 auto; padding: 32px 20px 0; display: grid; gap: 40px; }
@@ -84,3 +83,13 @@ small { display: block; color: var(--gris); font-size: 15px; }
 .tel .reponse .texte { font-size: 20px; }
 .tel .detail, .tel .classement li { font-size: 18px; }
 .reponse.gagnante { background: var(--jaune); border-color: var(--jaune); }
+.qr { width: min(100%, 260px); height: auto; }
+@media (min-width: 800px) {
+  .scene:has(> .qr) { grid-template-columns: 1fr auto; column-gap: 48px; }
+  .scene > .qr { grid-column: 2; grid-row: 1 / span 5; align-self: center; width: clamp(240px, min(56vh, 36vw), 560px); }
+  .scene:has(> .qr) > :not(.qr) { grid-column: 1; }
+}
+@media (max-height: 720px) {
+  .hote { gap: 12px; padding-block: 16px; }
+  .hote .bandeau { min-height: 48px; }
+}
