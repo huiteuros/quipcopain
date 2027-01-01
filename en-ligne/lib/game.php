@@ -49,7 +49,7 @@ class Game
 
     public function join($name): string
     {
-        $name = clean_text($name, 16);
+        $name = clean_text($name, 21);
         if ($name === '') throw new GameError('Entrez un pseudo.');
         foreach ($this->s['players'] as $p) {
             if (mb_strtolower($p['name']) === mb_strtolower($name)) throw new GameError('Ce pseudo est déjà pris.');

@@ -38,7 +38,7 @@ function show(k, ...els) {
 
 function joinScreen(message) {
   const code = h('input', { id: 'code', value: room, maxLength: 4, required: true, autocomplete: 'off', autocapitalize: 'characters', className: 'code' });
-  const name = h('input', { id: 'pseudo', value: localStorage.getItem('qc-name') || '', maxLength: 16, required: true, autocomplete: 'off' });
+  const name = h('input', { id: 'pseudo', value: localStorage.getItem('qc-name') || '', maxLength: 21, required: true, autocomplete: 'off' });
   const err = h('p', { className: 'erreur', role: 'alert' }, message || '');
   // L'app installée s'ouvre sans code : on propose de revenir dans la dernière room.
   const last = localStorage.getItem('qc-room');
