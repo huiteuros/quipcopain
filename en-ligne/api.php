@@ -8,6 +8,16 @@ require __DIR__ . '/lib/game.php';
 
 const ROOM_LIFE = 86400; // une room est effacée 24 h après sa création
 const MAX_QUESTIONS = 5000;
+// Codes de room donnés en priorité, dans le désordre, s'ils sont libres.
+const FIRST_CODES = [
+    'ACAB', 'WOKE', 'CACA', 'PIPI', 'ZIZI',
+    'PETE', 'PETS', 'ROTS', 'CUCU', 'POPO', 'KAKA', 'CHIE', 'PUER', 'SLIP',
+    'ANUS', 'FION', 'BITE', 'ZGEG', 'TEUB', 'ZOBS', 'NENE',
+    'ANAR', 'RIOT', 'PUNK', 'COCO', 'BOBO', 'URSS', 'TAXE',
+    'NAZE', 'NOOB', 'CONS', 'ZOZO', 'LOSE', 'BETE',
+    'YOLO', 'SWAG', 'OSEF', 'CHEH', 'PTDR', 'MDRR', 'OUPS', 'BRUH',
+    'CUBI', 'RHUM', 'SHOT', 'BEUH',
+];
 
 function reply(int $code, array $data): never
 {
@@ -161,9 +171,11 @@ function handle(PDO $db, array $conf, string $action, array $b): array
             try { $cfg = clean_config($b['config'] ?? null); } catch (GameError) { $cfg = default_config(); }
             $hostToken = bin2hex(random_bytes(16));
             $letters = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // sans I, L ni O, faciles à confondre
-            for ($try = 0; $try < 20; $try++) {
-                $code = '';
-                for ($i = 0; $i < 4; $i++) $code .= $letters[random_int(0, strlen($letters) - 1)];
+            $first = FIRST_CODES;
+            shuffle($first);
+            for ($try = 0; $try < 20 + count($first); $try++) {
+                $code = $first[$try] ?? '';
+                while (strlen($code) < 4) $code .= $letters[random_int(0, strlen($letters) - 1)];
                 $ok = query($db, 'INSERT IGNORE INTO qc_rooms (code, host_hash, state, created_at) VALUES (?, ?, ?, ?)',
                     [$code, hash('sha256', $hostToken), json_encode(Game::newState($cfg), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), time()])->rowCount();
                 if ($ok) return ['room' => $code, 'host' => $hostToken];

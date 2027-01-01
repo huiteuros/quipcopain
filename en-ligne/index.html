@@ -64,20 +64,21 @@ function joinScreen(message) {
     h('p', null, h('a', { href: 'questions.html' }, 'Ajouter des questions')));
 }
 
-function enter() {
+function enter(quiet) {
   localStorage.setItem('qc-room', room);
   history.replaceState(null, '', '?r=' + encodeURIComponent(room));
-  connect();
+  connect(quiet);
 }
 
-function connect() {
+// quiet : si le jeton date d'une ancienne room du même code, on affiche l'accueil sans message.
+function connect(quiet) {
   version = null;
   refresh = loop(async () => {
     try {
       const v = await api('poll', { room, token, v: version });
       if (v.unknown) {
         localStorage.removeItem(key());
-        joinScreen('Vous n\'êtes plus dans cette room, ou elle a expiré.');
+        joinScreen(quiet && version === null ? '' : 'Vous n\'êtes plus dans cette room, ou elle a expiré.');
         return false;
       }
       if (!v.same) { version = v.v; render(v); }
@@ -168,7 +169,7 @@ setInterval(() => {
 }, 200);
 
 token = room && localStorage.getItem(key());
-if (token) enter(); else joinScreen();
+if (token) enter(true); else joinScreen();
 </script>
 </body>
 </html>
