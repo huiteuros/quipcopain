@@ -96,3 +96,6 @@ small { display: block; color: var(--gris); font-size: 15px; }
   .hote { gap: 12px; padding-block: 16px; }
   .hote .bandeau { min-height: 48px; }
 }
+.liste .barre { flex: none; gap: 8px; }
+.correction { display: grid; gap: 10px; width: 100%; }
+@media (max-width: 560px) { .liste li { flex-direction: column; align-items: stretch; gap: 8px; } }

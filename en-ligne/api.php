@@ -47,6 +47,12 @@ function role(PDO $db, array $conf, $code): string
     throw new GameError('Code incorrect.');
 }
 
+// Preuve remise à l'auteur d'une question : elle lui permet de corriger celle-ci, et aucune autre.
+function edit_key(array $conf, int $id): string
+{
+    return hash_hmac('sha256', "question:$id", $conf['code_admin']);
+}
+
 function room_code($v): string
 {
     return is_string($v) ? strtoupper(substr(trim($v), 0, 4)) : '';
@@ -115,13 +121,31 @@ function handle(PDO $db, array $conf, string $action, array $b): array
             $author = clean_text($b['author'] ?? '', 16);
             $added = [];
             foreach ($lines as $q) {
-                if (query($db, 'INSERT IGNORE INTO qc_questions (text, author, created_at) VALUES (?, ?, ?)', [$q, $author, time()])->rowCount()) $added[] = $q;
+                if (query($db, 'INSERT IGNORE INTO qc_questions (text, author, created_at) VALUES (?, ?, ?)', [$q, $author, time()])->rowCount()) {
+                    $id = (int) $db->lastInsertId();
+                    $added[] = ['id' => $id, 'text' => $q, 'key' => edit_key($conf, $id)];
+                }
             }
             return ['added' => $added, 'duplicates' => count($lines) - count($added), 'count' => $count + count($added)];
 
         case 'questions':
             if (role($db, $conf, $b['code'] ?? null) !== 'admin') throw new GameError('Réservé à l\'admin.');
             return ['questions' => query($db, 'SELECT id, text, author, uses FROM qc_questions ORDER BY id DESC')->fetchAll()];
+
+        case 'edit':
+            $id = (int) ($b['id'] ?? 0);
+            $key = is_string($b['key'] ?? null) ? $b['key'] : '';
+            if (role($db, $conf, $b['code'] ?? null) !== 'admin' && !hash_equals(edit_key($conf, $id), $key)) throw new GameError('Vous ne pouvez corriger que vos questions.');
+            $text = clean_text($b['text'] ?? '', 200);
+            if ($text === '') throw new GameError('La question ne peut pas être vide.');
+            if (!query($db, 'SELECT 1 FROM qc_questions WHERE id = ?', [$id])->fetchColumn()) throw new GameError('Cette question n\'existe plus.');
+            try {
+                query($db, 'UPDATE qc_questions SET text = ? WHERE id = ?', [$text, $id]);
+            } catch (PDOException $e) {
+                if (($e->errorInfo[1] ?? 0) === 1062) throw new GameError('Cette question est déjà dans le pool.');
+                throw $e;
+            }
+            return ['text' => $text];
 
         case 'delete':
             if (role($db, $conf, $b['code'] ?? null) !== 'admin') throw new GameError('Réservé à l\'admin.');

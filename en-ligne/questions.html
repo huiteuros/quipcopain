@@ -38,6 +38,35 @@ async function enter(err) {
   }
 }
 
+// Une ligne de question, avec correction sur place. buttons : boutons en plus de « Corriger ».
+function questionItem(q, details, ...buttons) {
+  const li = h('li', null);
+  const view = () => li.replaceChildren(h('span', null, q.text, details && h('small', null, details)),
+    h('div', { className: 'barre' }, h('button', { 'aria-label': `Corriger : ${q.text}`, onclick: edit }, 'Corriger'), buttons));
+  const edit = () => {
+    const box = h('textarea', { rows: 3, maxLength: 200, value: q.text, 'aria-label': 'Question corrigée' });
+    const err = h('p', { className: 'erreur', role: 'alert' });
+    const save = async (e) => {
+      e.preventDefault();
+      try {
+        q.text = (await api('edit', { code, id: q.id, key: q.key, text: box.value })).text;
+        view();
+        li.querySelector('button').focus();
+      } catch (x) { err.textContent = x.message; }
+    };
+    const form = h('form', { className: 'correction', onsubmit: save }, box,
+      h('div', { className: 'barre' }, h('button', { className: 'fort' }, 'Enregistrer'), h('button', { type: 'button', onclick: view }, 'Annuler')), err);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); }
+      if (e.key === 'Escape') view();
+    });
+    li.replaceChildren(form);
+    box.focus();
+  };
+  view();
+  return li;
+}
+
 async function draw({ role, count }) {
   const total = h('p', null);
   const setCount = (n) => { total.textContent = n + (n > 1 ? ' questions' : ' question') + ' dans le pool.'; };
@@ -61,7 +90,7 @@ async function draw({ role, count }) {
         const r = await api('add', { code, questions: lines, author: author.value });
         const n = r.added.length, d = r.duplicates;
         msg.textContent = `${n} ${n > 1 ? 'questions ajoutées' : 'question ajoutée'}.` + (d ? ` ${d} déjà dans le pool.` : '');
-        r.added.forEach((q) => added.prepend(h('li', null, h('span', null, q))));
+        if (role !== 'admin') r.added.forEach((q) => added.prepend(questionItem(q)));
         setCount(r.count);
         box.value = '';
         box.focus();
@@ -79,7 +108,7 @@ async function drawAdmin(el, setCount) {
   const { questions } = await api('questions', { code });
   const list = h('ul', { className: 'liste' });
   const fill = (filter) => list.replaceChildren(...questions.filter((q) => (q.text + ' ' + q.author).toLowerCase().includes(filter.toLowerCase())).map((q) =>
-    h('li', null, h('span', null, q.text, h('small', null, [q.author, `jouée ${q.uses} fois`].filter(Boolean).join(' · '))),
+    questionItem(q, [q.author, `jouée ${q.uses} fois`].filter(Boolean).join(' · '),
       h('button', { 'aria-label': `Supprimer : ${q.text}`, onclick: async (e) => {
         if (!confirm(`Supprimer « ${q.text} » ?`)) return;
         e.target.disabled = true;
