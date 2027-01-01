@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quipcopain : écran hôte</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main id="accueil" class="reglages" hidden></main>
+<div id="jeu" class="hote" hidden>
+  <div class="bandeau"><span id="info"></span><span id="chrono" class="chrono"></span></div>
+  <main id="scene" class="scene"></main>
+  <div id="barre" class="barre"></div>
+</div>
+<div id="reglages" class="reglages" hidden></div>
+<script src="common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const room = roomFromUrl();
+const hostToken = room && localStorage.getItem('qc-host-' + room); // absent : grand écran en lecture seule
+let view = null;
+let notice = '';
+let refresh = null;
+
+const act = (name, body) => async () => {
+  notice = '';
+  try { await api(name, { room, host: hostToken, ...body }); refresh(); }
+  catch (e) { notice = e.message; render(); }
+};
+
+// ---------- Accueil ----------
+
+function home(message) {
+  const err = h('p', { className: 'erreur', role: 'alert' }, message || '');
+  const code = h('input', { id: 'code', type: 'password', required: true, autocomplete: 'off', value: localStorage.getItem('qc-code') || '' });
+  $('accueil').hidden = false;
+  $('jeu').hidden = true;
+  $('accueil').replaceChildren(h('h1', null, 'Créer une room'),
+    h('p', null, 'À ouvrir sur l\'ordinateur relié au grand écran. Les joueurs répondent sur leur téléphone.'),
+    h('form', { className: 'etroit', onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('create', { code: code.value.trim(), config: JSON.parse(localStorage.getItem('qc-config') || 'null') });
+        localStorage.setItem('qc-code', code.value.trim());
+        localStorage.setItem('qc-host-' + r.room, r.host);
+        location.href = 'host.html?r=' + r.room;
+      } catch (x) { err.textContent = x.message; }
+    } }, h('label', { htmlFor: 'code' }, 'Code copains'), code, h('button', { className: 'fort' }, 'Créer la room'), err),
+    h('p', null, h('a', { href: './' }, 'Rejoindre une room')), h('p', null, h('a', { href: 'questions.html' }, 'Ajouter des questions')));
+}
+
+function playersList(v, kick) {
+  return h('ul', { className: 'joueurs' }, v.players.map((p) =>
+    h('li', { className: (p.online ? '' : 'absent ') + (p.done ? 'fini' : '') }, p.name,
+      !p.online && ' (déconnecté)',
+      kick && h('button', { title: `Retirer ${p.name}`, 'aria-label': `Retirer ${p.name}`, onclick: act('kick', { id: p.id }) }, '✕'))));
+}
+
+const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
+  h('li', { className: r.rank === 1 ? 'premier' : '' }, h('span', null, r.rank + '.'), h('span', null, r.name), h('span', null, points(r.score)))));
+
+const answersClass = (n) => 'reponses' + (n === 2 ? ' duo' : n > 4 ? ' beaucoup' : '');
+
+const scenes = {
+  lobby: (v) => [
+    h('h1', null, 'Quipcopain'),
+    h('p', { className: 'grand' }, 'Sur votre téléphone, allez sur ', h('strong', null, pageUrl('').replace(/^https?:\/\//, '').replace(/\/$/, '')), ' et entrez ce code :'),
+    h('div', { className: 'adresse' }, room),
+    v.players.length ? playersList(v, !!hostToken) : h('p', { className: 'grand' }, `En attente des joueurs (${v.minPlayers} minimum).`),
+    h('p', null, 'Des idées de questions ? Ajoutez-les sur ', h('strong', null, pageUrl('questions.html').replace(/^https?:\/\//, '')), '.'),
+  ],
+  intro: (v) => [
+    h('p', { className: 'grand' }, `Manche ${v.round.n} sur ${v.round.total}`),
+    h('h1', null, v.round.name),
+    v.round.announcement && h('p', { className: 'grand' }, v.round.announcement),
+    h('p', { className: 'grand' }, `${points(v.round.points)} points à partager par question` + (v.round.bonus ? `, et ${points(v.round.bonus)} de bonus pour un vote unanime.` : '.')),
+  ],
+  answer: (v) => [
+    h('h1', null, 'À vos téléphones !'),
+    playersList({ players: v.players.filter((p) => p.playing) }),
+  ],
+  vote: (v) => [
+    h('h2', null, v.question),
+    h('div', { className: answersClass(v.options.length) }, v.options.map((t) => h('div', { className: 'reponse' }, h('div', { className: 'texte' }, t)))),
+    h('p', { className: 'grand' }, `Votes : ${v.votes} sur ${v.voters}`),
+  ],
+  reveal: (v) => [
+    h('h2', null, v.question),
+    h('div', { className: answersClass(v.result.length) }, v.result.map((r) => h('div', { className: 'reponse' },
+      r.perfect && h('div', { className: 'coup' }, 'UNANIME !'),
+      h('div', { className: 'texte' }, r.text),
+      h('div', { className: 'detail' }, h('span', null, r.author), h('span', null, `${r.percent} %  ·  +${points(r.points)}`)),
+      h('p', null, r.forfeit ? 'Personne en face : victoire par forfait' : r.voters.length ? 'Votes : ' + r.voters.join(', ') : 'Aucun vote')))),
+  ],
+  scores: (v) => [h('h2', null, 'Classement'), rankingList(v)],
+  end: (v) => {
+    const win = v.ranking.filter((r) => r.rank === 1).map((r) => r.name);
+    return [h('h1', null, win.length > 1 ? `Égalité : ${win.join(' et ')}` : `${win[0]} gagne !`), rankingList(v)];
+  },
+};
+
+function render() {
+  const v = view;
+  if (!v) return;
+  $('info').textContent = v.round && v.phase !== 'end' ? `Manche ${v.round.n}/${v.round.total} · ${v.round.name}` : '';
+  $('scene').replaceChildren(...scenes[v.phase](v).filter(Boolean));
+  $('barre').hidden = !hostToken;
+  const err = h('span', { className: 'erreur', role: 'alert' }, notice);
+  const online = v.players.filter((p) => p.online).length;
+  $('barre').replaceChildren(...(v.phase === 'lobby'
+    ? [h('button', { className: 'fort', disabled: online < v.minPlayers, onclick: act('start') }, 'Lancer la partie'), h('button', { onclick: copyLink }, 'Copier le lien'), h('button', { onclick: openSettings }, 'Réglages'), err]
+    : v.phase === 'end'
+      ? [h('button', { className: 'fort', onclick: act('next', { step: v.step }) }, 'Rejouer'), err]
+      : [h('button', { onclick: act('next', { step: v.step }) }, 'Suivant'),
+         h('button', { onclick: () => { if (confirm('Arrêter la partie et revenir à l\'accueil ?')) act('stop')(); } }, 'Arrêter la partie'), err]));
+}
+
+async function copyLink(e) {
+  const b = e.target;
+  try { await navigator.clipboard.writeText(pageUrl('', room)); b.textContent = 'Lien copié'; }
+  catch { prompt('Lien à envoyer aux copains :', pageUrl('', room)); return; }
+  setTimeout(() => { b.textContent = 'Copier le lien'; }, 2000);
+}
+
+let last = '';
+if (!room) home();
+else {
+  $('jeu').hidden = false;
+  refresh = loop(async () => {
+    try {
+      const v = await api('screen', { room });
+      if (v.unknown) { setClock(null); home('La room ' + room + ' n\'existe pas ou a expiré.'); return false; }
+      setClock(v.remaining);
+      const now = JSON.stringify({ ...v, remaining: 0 });
+      if (now !== last) { last = now; view = v; notice = ''; render(); }
+    } catch { last = ''; $('info').textContent = 'Connexion au serveur perdue…'; }
+  }, 1000);
+}
+
+setInterval(() => {
+  const s = secondsLeft();
+  $('chrono').textContent = s ?? '';
+  $('chrono').classList.toggle('urgent', s !== null && s <= 10 && ['answer', 'vote'].includes(view?.phase));
+}, 200);
+
+// ---------- Réglages ----------
+
+let cfg = null;
+let original = null;
+let msg = null;
+const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
+
+async function openSettings() {
+  try {
+    const r = await api('getconfig', { room, host: hostToken });
+    cfg = r.config;
+    original = r.default;
+  } catch (e) { notice = e.message; render(); return; }
+  $('jeu').hidden = true;
+  $('reglages').hidden = false;
+  drawSettings();
+  scrollTo(0, 0);
+}
+function closeSettings() {
+  $('jeu').hidden = false;
+  $('reglages').hidden = true;
+}
+
+const numberField = (label, obj, key) => h('label', null, label,
+  h('input', { type: 'number', min: 0, step: 1, value: obj[key], oninput: (e) => { obj[key] = e.target.value; } }));
+const textField = (label, obj, key, maxLength) => h('label', null, label,
+  h('input', { value: obj[key], maxLength, oninput: (e) => { obj[key] = e.target.value; } }));
+
+function questionsField(label, obj, rows) {
+  const count = h('span', null);
+  const upd = () => { count.textContent = `${label} (${obj.questions.length})`; };
+  upd();
+  return h('label', null, count, h('textarea', { rows, value: obj.questions.join('\n'), oninput: (e) => { obj.questions = lines(e.target.value); upd(); } }));
+}
+
+function roundCard(r, i) {
+  const swap = (j) => { [cfg.rounds[i], cfg.rounds[j]] = [cfg.rounds[j], cfg.rounds[i]]; drawSettings(); };
+  return h('div', { className: 'manche' },
+    h('header', null, h('h3', null, `Manche ${i + 1}`), h('div', { className: 'barre' },
+      h('button', { disabled: i === 0, 'aria-label': `Monter la manche ${i + 1}`, onclick: () => swap(i - 1) }, '↑'),
+      h('button', { disabled: i === cfg.rounds.length - 1, 'aria-label': `Descendre la manche ${i + 1}`, onclick: () => swap(i + 1) }, '↓'),
+      h('button', { disabled: cfg.rounds.length === 1, onclick: () => { cfg.rounds.splice(i, 1); drawSettings(); } }, 'Supprimer'))),
+    h('div', { className: 'champs' },
+      textField('Nom', r, 'name', 40),
+      h('label', null, 'Format', h('select', { onchange: (e) => { r.type = e.target.value; } },
+        h('option', { value: 'duel', selected: r.type === 'duel' }, 'Duels (2 questions chacun)'),
+        h('option', { value: 'finale', selected: r.type === 'finale' }, 'Tous sur la même question')))),
+    textField('Annonce', r, 'announcement', 200),
+    h('div', { className: 'champs' },
+      numberField('Points par question', r, 'points'),
+      numberField('Bonus vote unanime', r, 'bonus'),
+      numberField('Temps de réponse (s)', r, 'answerTime'),
+      numberField('Temps de vote (s)', r, 'voteTime')),
+    h('details', { open: r.questions.length > 0 }, h('summary', null, 'Questions propres à cette manche'),
+      questionsField('Une par ligne. Vide : le pool commun est utilisé', r, 5)));
+}
+
+function drawSettings() {
+  msg = h('span', { className: 'erreur', role: 'alert' });
+  $('reglages').replaceChildren(
+    h('h1', null, 'Réglages'),
+    h('section', null, h('h2', null, 'Manches'), cfg.rounds.map(roundCard),
+      h('div', null, h('button', { disabled: cfg.rounds.length >= 10, onclick: () => {
+        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, questions: [] });
+        drawSettings();
+      } }, 'Ajouter une manche'))),
+    h('section', null, h('h2', null, 'Autres durées'),
+      h('p', null, 'En secondes. Pour toutes les durées, 0 = pas de limite : vous cliquez sur « Suivant ».'),
+      h('div', { className: 'champs' }, numberField('Annonce de manche', cfg, 'introTime'), numberField('Résultat du vote', cfg, 'revealTime'), numberField('Classement', cfg, 'scoreTime'))),
+    h('section', null, h('h2', null, 'Pool de questions'),
+      h('p', null, 'Partagé entre toutes les rooms. Les questions les moins jouées sortent en premier. ', h('a', { href: 'questions.html', target: '_blank' }, 'Ajouter des questions'))),
+    h('div', { className: 'pied' },
+      h('button', { className: 'fort', onclick: async () => {
+        try {
+          const r = await api('config', { room, host: hostToken, config: cfg });
+          localStorage.setItem('qc-config', JSON.stringify(r.config)); // repris pour la prochaine room
+          closeSettings();
+        } catch (e) { msg.textContent = e.message; }
+      } }, 'Enregistrer'),
+      h('button', { onclick: closeSettings }, 'Annuler'),
+      h('button', { onclick: () => {
+        if (!confirm('Remplacer les réglages affichés par ceux d\'origine ?')) return;
+        cfg = JSON.parse(JSON.stringify(original));
+        drawSettings();
+      } }, 'Rétablir l\'origine'), msg));
+}
+</script>
+</body>
+</html>

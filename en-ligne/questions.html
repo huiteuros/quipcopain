@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quipcopain : ajouter des questions</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main id="page" class="reglages"></main>
+<script src="common.js"></script>
+<script>
+const page = document.getElementById('page');
+let code = localStorage.getItem('qc-code') || '';
+
+function gate(message) {
+  const input = h('input', { id: 'code', type: 'password', required: true, autocomplete: 'off', value: '' });
+  const err = h('p', { className: 'erreur', role: 'alert' }, message || '');
+  page.replaceChildren(h('h1', null, 'Ajouter des questions'),
+    h('form', { className: 'etroit', onsubmit: (e) => { e.preventDefault(); code = input.value.trim(); enter(err); } },
+      h('label', { htmlFor: 'code' }, 'Code copains'), input, h('button', { className: 'fort' }, 'Entrer'), err));
+  input.focus();
+}
+
+async function enter(err) {
+  try {
+    const r = await api('check', { code });
+    localStorage.setItem('qc-code', code);
+    await draw(r);
+  } catch (x) {
+    if (err) err.textContent = x.message; else gate(x.message);
+  }
+}
+
+async function draw({ role, count }) {
+  const total = h('p', null);
+  const setCount = (n) => { total.textContent = n + (n > 1 ? ' questions' : ' question') + ' dans le pool.'; };
+  setCount(count);
+  const box = h('textarea', { id: 'q', rows: 5, required: true, placeholder: 'Le pire nom pour un bateau' });
+  const author = h('input', { id: 'auteur', maxLength: 16, autocomplete: 'off', value: localStorage.getItem('qc-name') || '' });
+  const msg = h('p', { role: 'status' });
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  const added = h('ul', { className: 'liste' });
+  const admin = h('section', null);
+
+  page.replaceChildren(h('h1', null, 'Ajouter des questions'), total,
+    h('form', { className: 'etroit', onsubmit: async (e) => {
+      e.preventDefault();
+      msg.textContent = err.textContent = '';
+      const lines = box.value.split('\n').map((l) => l.trim()).filter(Boolean);
+      const long = lines.find((l) => l.length > 200);
+      if (long) { err.textContent = `Trop longue (200 caractères maximum) : « ${long.slice(0, 40)}… »`; return; }
+      if (lines.length > 50) { err.textContent = '50 questions au maximum par envoi.'; return; }
+      try {
+        const r = await api('add', { code, questions: lines, author: author.value });
+        const n = r.added.length, d = r.duplicates;
+        msg.textContent = `${n} ${n > 1 ? 'questions ajoutées' : 'question ajoutée'}.` + (d ? ` ${d} déjà dans le pool.` : '');
+        r.added.forEach((q) => added.prepend(h('li', null, h('span', null, q))));
+        setCount(r.count);
+        box.value = '';
+        box.focus();
+        if (role === 'admin') drawAdmin(admin, setCount);
+      } catch (x) { err.textContent = x.message; }
+    } },
+    h('label', { htmlFor: 'q' }, 'Vos questions, une par ligne'), box,
+    h('p', null, 'Écrivez {joueur} pour insérer le pseudo d\'un participant au hasard, par exemple « Ce que {joueur} cache dans son frigo ».'),
+    h('label', { htmlFor: 'auteur' }, 'Votre pseudo (facultatif)'), author,
+    h('button', { className: 'fort' }, 'Ajouter'), msg, err), added, admin);
+  if (role === 'admin') await drawAdmin(admin, setCount);
+}
+
+async function drawAdmin(el, setCount) {
+  const { questions } = await api('questions', { code });
+  const list = h('ul', { className: 'liste' });
+  const fill = (filter) => list.replaceChildren(...questions.filter((q) => (q.text + ' ' + q.author).toLowerCase().includes(filter.toLowerCase())).map((q) =>
+    h('li', null, h('span', null, q.text, h('small', null, [q.author, `jouée ${q.uses} fois`].filter(Boolean).join(' · '))),
+      h('button', { 'aria-label': `Supprimer : ${q.text}`, onclick: async (e) => {
+        if (!confirm(`Supprimer « ${q.text} » ?`)) return;
+        e.target.disabled = true;
+        try { await api('delete', { code, id: q.id }); } catch (x) { alert(x.message); e.target.disabled = false; return; }
+        questions.splice(questions.indexOf(q), 1);
+        e.target.closest('li').remove();
+        setCount(questions.length);
+      } }, 'Supprimer'))));
+  fill('');
+  el.replaceChildren(h('h2', null, 'Toutes les questions (admin)'),
+    h('label', null, 'Filtrer', h('input', { type: 'search', oninput: (e) => fill(e.target.value) })), list);
+}
+
+if (code) enter(); else gate();
+</script>
+</body>
+</html>

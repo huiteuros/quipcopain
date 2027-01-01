@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quipcopain</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="tel">
+  <div class="bandeau"><span id="moi">Quipcopain</span><span id="chrono" class="chrono"></span></div>
+  <main id="ecran" aria-live="polite"></main>
+</div>
+<script src="common.js"></script>
+<script>
+const ecran = document.getElementById('ecran');
+const moi = document.getElementById('moi');
+let room = roomFromUrl();
+const key = () => 'qc-player-' + room;
+let token = null;
+let version = null;
+let refresh = null;
+let shown = null;
+let flush = null; // envoie le brouillon à la fin du chrono
+
+function show(k, ...els) {
+  if (k === shown) return; // ne pas effacer une saisie en cours
+  shown = k;
+  flush = null;
+  ecran.replaceChildren(...els.flat().filter(Boolean));
+}
+
+function joinScreen(message) {
+  const code = h('input', { id: 'code', value: room, maxLength: 4, required: true, autocomplete: 'off', autocapitalize: 'characters', className: 'code' });
+  const name = h('input', { id: 'pseudo', value: localStorage.getItem('qc-name') || '', maxLength: 16, required: true, autocomplete: 'off' });
+  const err = h('p', { className: 'erreur', role: 'alert' }, message || '');
+  setClock(null);
+  moi.textContent = 'Quipcopain';
+  show('join' + Date.now(), h('h1', null, 'Rejoindre une room'),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      room = code.value.trim().toUpperCase();
+      try {
+        token = (await api('join', { room, name: name.value })).token;
+        localStorage.setItem(key(), token);
+        localStorage.setItem('qc-name', name.value.trim());
+        history.replaceState(null, '', '?r=' + encodeURIComponent(room));
+        connect();
+      } catch (x) { err.textContent = x.message; }
+    } },
+    h('label', { htmlFor: 'code' }, 'Code de la room'), code,
+    h('label', { htmlFor: 'pseudo' }, 'Votre pseudo'), name,
+    h('button', { className: 'fort' }, 'Entrer'), err),
+    h('p', null, h('a', { href: 'host.html' }, 'Créer une room')),
+    h('p', null, h('a', { href: 'questions.html' }, 'Ajouter des questions')));
+}
+
+function connect() {
+  version = null;
+  refresh = loop(async () => {
+    try {
+      const v = await api('poll', { room, token, v: version });
+      if (v.unknown) {
+        localStorage.removeItem(key());
+        joinScreen('Vous n\'êtes plus dans cette room, ou elle a expiré.');
+        return false;
+      }
+      if (!v.same) { version = v.v; render(v); }
+      else if (moi.dataset.name) moi.textContent = moi.dataset.name;
+    } catch { moi.textContent = 'Reconnexion…'; }
+  }, 1000);
+}
+
+function answerForm(v) {
+  const t = v.todo;
+  const box = h('textarea', { maxLength: 120, rows: 3, id: 'rep', autocomplete: 'off' });
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  let sent = false;
+  const submit = async () => {
+    if (sent) return;
+    sent = true;
+    try { await api('answer', { room, token, duel: t.id, text: box.value }); refresh(); }
+    catch (x) { err.textContent = x.message; sent = false; }
+  };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  show('a' + t.id,
+    h('p', null, t.left > 1 ? `Encore ${t.left} questions` : 'Dernière question'),
+    h('h2', null, t.q),
+    h('form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
+      h('label', { htmlFor: 'rep' }, 'Votre réponse'), box, h('button', { className: 'fort' }, 'Envoyer'), err));
+  flush = () => { if (box.value.trim()) submit(); };
+  box.focus();
+}
+
+function voteForm(v) {
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  show('v' + v.step, h('p', null, 'Votez pour votre préférée'), h('h2', null, v.question),
+    v.options.map((o) => h('button', { className: 'choix', disabled: o.mine, onclick: async () => {
+      try { await api('vote', { room, token, duel: v.duel, choice: o.i }); refresh(); }
+      catch (x) { err.textContent = x.message; }
+    } }, o.text, o.mine ? ' (la vôtre)' : '')), err);
+}
+
+function render(v) {
+  setClock(v.remaining);
+  moi.textContent = moi.dataset.name = v.me.playing ? `${v.me.name} · ${points(v.me.score)} pts` : v.me.name;
+  const wait = (k, title, text, extra) => show(k + v.step, h('h1', null, title), text && h('p', null, text), extra);
+  switch (v.phase) {
+    case 'lobby': return wait('l', 'Vous êtes dans la room', 'L\'hôte va bientôt lancer la partie.',
+      h('p', null, 'À distance ? ', h('a', { href: pageUrl('host.html', room), target: '_blank' }, 'Ouvrez le grand écran'), ' sur un ordinateur.'));
+    case 'intro': return wait('i', v.round.name, v.round.announcement);
+    case 'answer':
+      if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.');
+      return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.');
+    case 'vote':
+      if (v.voted) return wait('w', 'A voté !', 'Regardez le grand écran.');
+      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.');
+    case 'reveal': return wait('r', 'Verdict', 'Regardez le grand écran.');
+    case 'scores':
+    case 'end':
+      return wait('e', v.me.rank ? (v.me.rank === 1 ? 'Vous êtes en tête !' : `${v.me.rank}e place`) : 'Classement',
+        v.phase === 'end' ? 'Partie terminée.' : 'Regardez le grand écran.');
+  }
+}
+
+setInterval(() => {
+  const s = secondsLeft();
+  const el = document.getElementById('chrono');
+  el.textContent = s ?? '';
+  el.classList.toggle('urgent', s !== null && s <= 10);
+  if (s === 0 && flush) { const f = flush; flush = null; f(); }
+}, 200);
+
+token = room && localStorage.getItem(key());
+if (token) connect(); else joinScreen();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Accès à la base et codes : ne jamais publier
+config.php
+*.env
+
+# Réglages de la version locale
+quipcopain/config.json
+
+.claude/
+*.log

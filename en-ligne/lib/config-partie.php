@@ -1,0 +1,66 @@
+<?php
+// Réglages d'une room : valeurs d'origine et contrôle des valeurs reçues.
+
+class GameError extends Exception {}
+
+function clean_text($v, int $max): string
+{
+    if (!is_scalar($v)) return '';
+    $v = mb_scrub((string) $v, 'UTF-8');
+    return mb_substr(trim(preg_replace('/\s+/u', ' ', $v)), 0, $max);
+}
+
+function clean_lines($v, int $maxLines): array
+{
+    $out = [];
+    foreach (is_array($v) ? $v : [] as $q) {
+        $q = clean_text($q, 200);
+        if ($q !== '') $out[$q] = $q;
+    }
+    return array_slice(array_values($out), 0, $maxLines);
+}
+
+function default_config(): array
+{
+    return [
+        'introTime' => 6, 'revealTime' => 9, 'scoreTime' => 10,
+        'rounds' => [
+            ['type' => 'duel', 'name' => 'Échauffement', 'announcement' => 'Deux questions chacun. Soyez drôles, ou au moins rapides.', 'points' => 1000, 'bonus' => 250, 'answerTime' => 90, 'voteTime' => 20, 'questions' => []],
+            ['type' => 'duel', 'name' => 'Ça se corse', 'announcement' => 'Les points sont doublés !', 'points' => 2000, 'bonus' => 500, 'answerTime' => 75, 'voteTime' => 20, 'questions' => []],
+            ['type' => 'finale', 'name' => 'La finale', 'announcement' => 'Une seule question, tout le monde répond. Tout peut basculer.', 'points' => 5000, 'bonus' => 1000, 'answerTime' => 60, 'voteTime' => 30, 'questions' => []],
+        ],
+    ];
+}
+
+function clean_config($c): array
+{
+    $int = function ($v, int $max, string $label): int {
+        $n = is_scalar($v) ? filter_var($v, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => $max]]) : false;
+        if ($n === false) throw new GameError("$label : entrez un nombre entier entre 0 et $max.");
+        return $n;
+    };
+    $rounds = is_array($c) && is_array($c['rounds'] ?? null) ? array_values($c['rounds']) : [];
+    if (!$rounds) throw new GameError('Il faut au moins une manche.');
+    if (count($rounds) > 10) throw new GameError('10 manches au maximum.');
+    $out = [
+        'introTime' => $int($c['introTime'] ?? null, 600, 'Annonce de manche'),
+        'revealTime' => $int($c['revealTime'] ?? null, 600, 'Résultat du vote'),
+        'scoreTime' => $int($c['scoreTime'] ?? null, 600, 'Classement'),
+        'rounds' => [],
+    ];
+    foreach ($rounds as $i => $r) {
+        $n = 'Manche ' . ($i + 1);
+        if (!is_array($r)) throw new GameError("$n : réglages illisibles.");
+        $out['rounds'][] = [
+            'type' => ($r['type'] ?? '') === 'finale' ? 'finale' : 'duel',
+            'name' => clean_text($r['name'] ?? '', 40) ?: $n,
+            'announcement' => clean_text($r['announcement'] ?? '', 200),
+            'points' => $int($r['points'] ?? null, 100000, "$n, points"),
+            'bonus' => $int($r['bonus'] ?? null, 100000, "$n, bonus"),
+            'answerTime' => $int($r['answerTime'] ?? null, 1800, "$n, temps de réponse"),
+            'voteTime' => $int($r['voteTime'] ?? null, 1800, "$n, temps de vote"),
+            'questions' => clean_lines($r['questions'] ?? [], 200),
+        ];
+    }
+    return $out;
+}

@@ -1,0 +1,363 @@
+<?php
+// Moteur de jeu d'une room. L'état est un tableau enregistré en JSON dans qc_rooms.
+// Aucun processus ne tourne en continu : les chronos sont vérifiés à chaque requête (tick).
+
+function now_ms(): int
+{
+    return (int) (microtime(true) * 1000);
+}
+
+class Game
+{
+    const MIN_PLAYERS = 3;
+    const MAX_PLAYERS = 8;      // au-delà, on rejoint comme spectateur votant
+    const MAX_ANSWER = 120;
+    const GONE_AFTER = 12;      // secondes sans nouvelles avant de ne plus attendre un téléphone
+    const ANSWER_GRACE = 2000;  // marge pour recevoir les brouillons en fin de chrono
+
+    public bool $dirty = false;
+    private ?array $seen = null;
+
+    public function __construct(private PDO $db, public string $code, public array $s) {}
+
+    public static function newState(array $cfg): array
+    {
+        return ['phase' => 'lobby', 'step' => 0, 'endsAt' => null, 'cfg' => $cfg, 'players' => [], 'nextId' => 1,
+            'ri' => 0, 'di' => 0, 'duels' => [], 'used' => []];
+    }
+
+    // ---------- Joueurs ----------
+
+    private function online(int $pid): bool
+    {
+        if ($this->seen === null) {
+            $this->seen = query($this->db, 'SELECT pid, last_seen FROM qc_players WHERE room = ?', [$this->code])->fetchAll(PDO::FETCH_KEY_PAIR);
+        }
+        return time() - ($this->seen[$pid] ?? 0) < self::GONE_AFTER;
+    }
+
+    private function contenders(): array
+    {
+        return array_values(array_filter($this->s['players'], fn($p) => $p['playing']));
+    }
+
+    private function nameOf(int $id): string
+    {
+        foreach ($this->s['players'] as $p) if ($p['id'] === $id) return $p['name'];
+        return 'Parti';
+    }
+
+    public function join($name): string
+    {
+        $name = clean_text($name, 16);
+        if ($name === '') throw new GameError('Entrez un pseudo.');
+        foreach ($this->s['players'] as $p) {
+            if (mb_strtolower($p['name']) === mb_strtolower($name)) throw new GameError('Ce pseudo est déjà pris.');
+        }
+        if (count($this->s['players']) >= 30) throw new GameError('La room est pleine.');
+        $token = bin2hex(random_bytes(16));
+        $id = $this->s['nextId']++;
+        $this->s['players'][] = ['id' => $id, 'name' => $name, 'score' => 0, 'playing' => false];
+        query($this->db, 'INSERT INTO qc_players (token, room, pid, last_seen) VALUES (?, ?, ?, ?)', [$token, $this->code, $id, time()]);
+        $this->dirty = true;
+        return $token;
+    }
+
+    public function kick(int $id): void
+    {
+        $this->inLobby();
+        $this->s['players'] = array_values(array_filter($this->s['players'], fn($p) => $p['id'] !== $id));
+        query($this->db, 'DELETE FROM qc_players WHERE room = ? AND pid = ?', [$this->code, $id]);
+        $this->dirty = true;
+    }
+
+    // ---------- Déroulé ----------
+
+    private function inLobby(): void
+    {
+        if ($this->s['phase'] !== 'lobby') throw new GameError('Impossible pendant une partie.');
+    }
+
+    public function setConfig(array $cfg): void
+    {
+        $this->inLobby();
+        $this->s['cfg'] = $cfg;
+        $this->dirty = true;
+    }
+
+    private function round(): array
+    {
+        return $this->s['cfg']['rounds'][$this->s['ri']];
+    }
+
+    private function duel(): array
+    {
+        return $this->s['duels'][$this->s['di']];
+    }
+
+    // $seconds = 0 : pas de limite, l'hôte clique sur « Suivant ».
+    private function go(string $phase, int $seconds): void
+    {
+        $this->s['phase'] = $phase;
+        $this->s['step']++;
+        $this->s['endsAt'] = $seconds ? now_ms() + $seconds * 1000 : null;
+        $this->dirty = true;
+    }
+
+    public function deadline(): ?int
+    {
+        if (!$this->s['endsAt']) return null;
+        return $this->s['endsAt'] + ($this->s['phase'] === 'answer' ? self::ANSWER_GRACE : 0);
+    }
+
+    public function start(): void
+    {
+        $this->inLobby();
+        $ready = array_values(array_filter($this->s['players'], fn($p) => $this->online($p['id'])));
+        if (count($ready) < self::MIN_PLAYERS) throw new GameError('Il faut au moins ' . self::MIN_PLAYERS . ' joueurs.');
+        $ids = array_column(array_slice($ready, 0, self::MAX_PLAYERS), 'id');
+        foreach ($this->s['players'] as &$p) {
+            $p['score'] = 0;
+            $p['playing'] = in_array($p['id'], $ids, true);
+        }
+        unset($p);
+        $this->startRound(0);
+    }
+
+    private function startRound(int $i): void
+    {
+        $this->s['ri'] = $i;
+        $this->s['di'] = 0;
+        $ids = self::shuffled(array_column($this->contenders(), 'id'));
+        $n = count($ids);
+        // Duel : chacun affronte son voisin de gauche et celui de droite, donc deux questions par joueur.
+        $groups = $this->round()['type'] === 'finale' ? [$ids] : array_map(fn($k) => [$ids[$k], $ids[($k + 1) % $n]], array_keys($ids));
+        $qs = $this->pickQuestions(count($groups));
+        $this->s['duels'] = [];
+        foreach ($groups as $k => $authors) {
+            $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'q' => $qs[$k], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
+        }
+        $this->go('intro', $this->s['cfg']['introTime']);
+    }
+
+    private static function shuffled(array $a): array
+    {
+        for ($i = count($a) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$a[$i], $a[$j]] = [$a[$j], $a[$i]];
+        }
+        return $a;
+    }
+
+    private function pickQuestions(int $n): array
+    {
+        $own = $this->round()['questions'];
+        if ($own) {
+            $free = self::shuffled(array_values(array_diff($own, $this->s['used'])));
+            $rest = self::shuffled(array_values(array_intersect($own, $this->s['used'])));
+            $picked = array_slice(array_merge($free, $rest), 0, $n);
+            $this->s['used'] = array_slice(array_values(array_unique(array_merge($this->s['used'], $picked))), -2000);
+        } else {
+            // Les questions les moins jouées d'abord : pas de répétition d'une soirée à l'autre.
+            $rows = query($this->db, 'SELECT id, text FROM qc_questions ORDER BY uses, RAND() LIMIT ' . $n)->fetchAll();
+            if (!$rows) throw new GameError('Le pool de questions est vide.');
+            foreach ($rows as $r) query($this->db, 'UPDATE qc_questions SET uses = uses + 1 WHERE id = ?', [$r['id']]);
+            $picked = self::shuffled(array_column($rows, 'text'));
+        }
+        $who = $this->contenders();
+        $out = [];
+        for ($i = 0; $i < $n; $i++) {
+            $out[] = preg_replace_callback('/\{joueur\}/iu', fn() => $who[random_int(0, count($who) - 1)]['name'], $picked[$i % count($picked)]);
+        }
+        return $out;
+    }
+
+    private function openVote(int $i): void
+    {
+        while ($i < count($this->s['duels']) && !$this->s['duels'][$i]['answers']) $i++;
+        if ($i >= count($this->s['duels'])) {
+            $this->go('scores', $this->s['cfg']['scoreTime']);
+            return;
+        }
+        $this->s['di'] = $i;
+        $d = $this->duel();
+        $order = self::shuffled(array_values(array_filter($d['authors'], fn($a) => isset($d['answers'][$a]))));
+        $this->s['duels'][$i]['order'] = $order;
+        if (count($order) === 1) $this->reveal(); // personne en face : victoire par forfait
+        else $this->go('vote', $this->round()['voteTime']);
+    }
+
+    private function reveal(): void
+    {
+        $d = $this->duel();
+        $r = $this->round();
+        $forfeit = count($d['order']) === 1;
+        $total = count($d['votes']);
+        $result = [];
+        foreach ($d['order'] as $id) {
+            $voters = array_keys($d['votes'], $id, true);
+            $n = count($voters);
+            $share = $forfeit ? 1 : ($total ? $n / $total : 0);
+            $perfect = !$forfeit && $total >= 2 && $n === $total;
+            $points = (int) round($share * $r['points']) + ($perfect ? $r['bonus'] : 0);
+            foreach ($this->s['players'] as &$p) if ($p['id'] === $id) $p['score'] += $points;
+            unset($p);
+            $result[] = ['text' => $d['answers'][$id], 'author' => $this->nameOf($id), 'voters' => array_map(fn($v) => $this->nameOf($v), $voters),
+                'percent' => (int) round($share * 100), 'points' => $points, 'perfect' => $perfect, 'forfeit' => $forfeit];
+        }
+        $this->s['duels'][$this->s['di']]['result'] = $result;
+        $this->go('reveal', $this->s['cfg']['revealTime']);
+    }
+
+    public function next(): void
+    {
+        switch ($this->s['phase']) {
+            case 'intro': $this->go('answer', $this->round()['answerTime']); break;
+            case 'answer': $this->openVote(0); break;
+            case 'vote': $this->reveal(); break;
+            case 'reveal': $this->openVote($this->s['di'] + 1); break;
+            case 'scores':
+                if ($this->s['ri'] + 1 < count($this->s['cfg']['rounds'])) $this->startRound($this->s['ri'] + 1);
+                else $this->go('end', 0);
+                break;
+            case 'end': $this->stop(); break;
+        }
+    }
+
+    public function stop(): void
+    {
+        foreach ($this->s['players'] as &$p) {
+            $p['score'] = 0;
+            $p['playing'] = false;
+        }
+        unset($p);
+        $this->s['duels'] = [];
+        $this->s['ri'] = $this->s['di'] = 0;
+        $this->go('lobby', 0);
+    }
+
+    // Fait avancer la partie si le chrono est écoulé ou si tout le monde a joué.
+    public function tick(): void
+    {
+        $end = $this->deadline();
+        if (($end !== null && now_ms() >= $end) || $this->everyoneDone()) $this->next();
+    }
+
+    private function everyoneDone(): bool
+    {
+        if ($this->s['phase'] === 'answer') {
+            foreach ($this->contenders() as $p) if ($this->online($p['id']) && $this->todo($p['id'])) return false;
+            return true;
+        }
+        if ($this->s['phase'] === 'vote') {
+            foreach ($this->s['players'] as $p) {
+                if ($this->online($p['id']) && $this->canVote($p['id']) && !isset($this->duel()['votes'][$p['id']])) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private function todo(int $pid): array
+    {
+        return array_values(array_filter($this->s['duels'], fn($d) => in_array($pid, $d['authors'], true) && !isset($d['answers'][$pid])));
+    }
+
+    private function canVote(int $pid): bool
+    {
+        $d = $this->duel();
+        return $this->round()['type'] === 'finale' ? (bool) array_diff($d['order'], [$pid]) : !in_array($pid, $d['authors'], true);
+    }
+
+    public function answer(int $pid, $duelId, $text): void
+    {
+        if ($this->s['phase'] !== 'answer') throw new GameError('Trop tard !');
+        $text = clean_text($text, self::MAX_ANSWER);
+        foreach ($this->s['duels'] as $k => $d) {
+            if ($d['id'] !== $duelId || !in_array($pid, $d['authors'], true) || isset($d['answers'][$pid])) continue;
+            if ($text === '') throw new GameError('Écrivez une réponse.');
+            $this->s['duels'][$k]['answers'][$pid] = $text;
+            $this->dirty = true;
+        }
+        $this->tick();
+    }
+
+    public function vote(int $pid, $duelId, $choice): void
+    {
+        if ($this->s['phase'] !== 'vote' || $this->duel()['id'] !== $duelId) throw new GameError('Trop tard !');
+        $target = is_int($choice) ? ($this->duel()['order'][$choice] ?? null) : null;
+        if ($target === null || $target === $pid || !$this->canVote($pid)) throw new GameError('Vote impossible.');
+        if (!isset($this->duel()['votes'][$pid])) {
+            $this->s['duels'][$this->s['di']]['votes'][$pid] = $target;
+            $this->dirty = true;
+        }
+        $this->tick();
+    }
+
+    // ---------- Vues ----------
+
+    private function ranking(): array
+    {
+        $c = $this->contenders();
+        usort($c, fn($a, $b) => $b['score'] <=> $a['score']);
+        return array_map(fn($p) => ['id' => $p['id'], 'name' => $p['name'], 'score' => $p['score'],
+            'rank' => count(array_filter($c, fn($o) => $o['score'] > $p['score'])) + 1], $c);
+    }
+
+    private function baseView(): array
+    {
+        $v = ['phase' => $this->s['phase'], 'step' => $this->s['step'],
+            'remaining' => $this->s['endsAt'] ? max(0, $this->s['endsAt'] - now_ms()) : null];
+        if ($v['phase'] !== 'lobby') {
+            $r = $this->round();
+            $v['round'] = ['n' => $this->s['ri'] + 1, 'total' => count($this->s['cfg']['rounds'])]
+                + array_intersect_key($r, array_flip(['type', 'name', 'announcement', 'points', 'bonus']));
+        }
+        return $v;
+    }
+
+    // Écran commun : ne révèle jamais les auteurs pendant le vote.
+    public function screenView(): array
+    {
+        $v = $this->baseView();
+        $phase = $v['phase'];
+        $v['minPlayers'] = self::MIN_PLAYERS;
+        $v['players'] = array_map(fn($p) => ['id' => $p['id'], 'name' => $p['name'], 'playing' => $p['playing'], 'online' => $this->online($p['id']),
+            'done' => $phase === 'answer' && $p['playing'] && !$this->todo($p['id'])], $this->s['players']);
+        if ($phase === 'vote') {
+            $d = $this->duel();
+            $v['question'] = $d['q'];
+            $v['options'] = array_map(fn($id) => $d['answers'][$id], $d['order']);
+            $v['votes'] = count($d['votes']);
+            $v['voters'] = count(array_filter($this->s['players'], fn($p) => isset($d['votes'][$p['id']]) || ($this->online($p['id']) && $this->canVote($p['id']))));
+        }
+        if ($phase === 'reveal') {
+            $v['question'] = $this->duel()['q'];
+            $v['result'] = $this->duel()['result'];
+        }
+        if ($phase === 'scores' || $phase === 'end') $v['ranking'] = $this->ranking();
+        return $v;
+    }
+
+    public function playerView(int $pid): array
+    {
+        $v = $this->baseView();
+        $me = array_values(array_filter($this->s['players'], fn($p) => $p['id'] === $pid))[0];
+        $rank = null;
+        foreach ($this->ranking() as $r) if ($r['id'] === $pid) $rank = $r['rank'];
+        $v['me'] = ['name' => $me['name'], 'playing' => $me['playing'], 'score' => $me['score'], 'rank' => $rank];
+        if ($v['phase'] === 'answer' && $me['playing']) {
+            $left = $this->todo($pid);
+            $v['todo'] = $left ? ['id' => $left[0]['id'], 'q' => $left[0]['q'], 'left' => count($left)] : null;
+        }
+        if ($v['phase'] === 'vote') {
+            $d = $this->duel();
+            $v['question'] = $d['q'];
+            $v['duel'] = $d['id'];
+            $v['canVote'] = $this->canVote($pid);
+            $v['voted'] = isset($d['votes'][$pid]);
+            $v['options'] = array_map(fn($i, $id) => ['i' => $i, 'text' => $d['answers'][$id], 'mine' => $id === $pid], array_keys($d['order']), $d['order']);
+        }
+        return $v;
+    }
+}

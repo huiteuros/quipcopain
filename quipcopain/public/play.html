@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quipcopain</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="tel">
+  <div class="bandeau"><span id="moi">Quipcopain</span><span id="chrono" class="chrono"></span></div>
+  <main id="ecran" aria-live="polite"></main>
+</div>
+<script src="/common.js"></script>
+<script>
+const ecran = document.getElementById('ecran');
+const KEY = 'quipcopain-token';
+let token = localStorage.getItem(KEY);
+let stream = null;
+let shown = null;
+let flush = null; // envoie le brouillon à la fin du chrono
+
+function show(key, ...els) {
+  if (key === shown) return; // ne pas effacer une saisie en cours
+  shown = key;
+  flush = null;
+  ecran.replaceChildren(...els.flat().filter(Boolean));
+}
+
+function joinScreen() {
+  const name = h('input', { maxLength: 16, required: true, autocomplete: 'off', id: 'pseudo' });
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  setClock(null);
+  document.getElementById('moi').textContent = 'Quipcopain';
+  show('join', h('h1', null, 'Rejoindre la partie'),
+    h('form', { onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        token = (await post('/api/join', { name: name.value })).token;
+        localStorage.setItem(KEY, token);
+        connect();
+      } catch (x) { err.textContent = x.message; }
+    } }, h('label', { htmlFor: 'pseudo' }, 'Votre pseudo'), name, h('button', { className: 'fort' }, 'Entrer'), err));
+}
+
+function connect() {
+  stream?.close();
+  stream = new EventSource('/events?token=' + encodeURIComponent(token));
+  stream.onmessage = (e) => {
+    const v = JSON.parse(e.data);
+    if (v.unknown) {
+      stream.close();
+      localStorage.removeItem(KEY);
+      return joinScreen();
+    }
+    render(v);
+  };
+  stream.onerror = () => { document.getElementById('moi').textContent = 'Reconnexion…'; };
+}
+
+function answerForm(v) {
+  const t = v.todo;
+  const box = h('textarea', { maxLength: 120, rows: 3, id: 'rep', autocomplete: 'off' });
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  let sent = false;
+  const submit = async () => {
+    if (sent) return;
+    sent = true;
+    try { await post('/api/answer', { token, duel: t.id, text: box.value }); }
+    catch (x) { err.textContent = x.message; sent = false; }
+  };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  show('a' + v.step + t.id,
+    h('p', null, t.left > 1 ? `Encore ${t.left} questions` : 'Dernière question'),
+    h('h2', null, t.q),
+    h('form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
+      h('label', { htmlFor: 'rep' }, 'Votre réponse'), box, h('button', { className: 'fort' }, 'Envoyer'), err));
+  flush = () => { if (box.value.trim()) submit(); };
+  box.focus();
+}
+
+function voteForm(v) {
+  const err = h('p', { className: 'erreur', role: 'alert' });
+  show('v' + v.step, h('p', null, 'Votez pour votre préférée'), h('h2', null, v.question),
+    v.options.map((o) => h('button', { className: 'choix', disabled: o.mine, onclick: async () => {
+      try { await post('/api/vote', { token, duel: v.duel, choice: o.i }); }
+      catch (x) { err.textContent = x.message; }
+    } }, o.text, o.mine ? ' (la vôtre)' : '')), err);
+}
+
+function render(v) {
+  setClock(v.remaining);
+  document.getElementById('moi').textContent = v.me.playing ? `${v.me.name} · ${points(v.me.score)} pts` : v.me.name;
+  const wait = (key, title, text) => show(key + v.step, h('h1', null, title), text && h('p', null, text));
+  switch (v.phase) {
+    case 'lobby': return wait('l', 'Vous êtes dans la partie', 'L\'hôte va bientôt lancer le jeu.');
+    case 'intro': return wait('i', v.round.name, v.round.announcement);
+    case 'answer':
+      if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.');
+      return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.');
+    case 'vote':
+      if (v.voted) return wait('w', 'A voté !', 'Regardez le grand écran.');
+      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.');
+    case 'reveal': return wait('r', 'Verdict', 'Regardez le grand écran.');
+    case 'scores':
+    case 'end':
+      return wait('e', v.me.rank ? (v.me.rank === 1 ? 'Vous êtes en tête !' : `${v.me.rank}e place`) : 'Classement',
+        v.phase === 'end' ? 'Partie terminée.' : 'Regardez le grand écran.');
+  }
+}
+
+setInterval(() => {
+  const s = secondsLeft();
+  const el = document.getElementById('chrono');
+  el.textContent = s ?? '';
+  el.classList.toggle('urgent', s !== null && s <= 10);
+  if (s === 0 && flush) { const f = flush; flush = null; f(); }
+}, 200);
+
+if (token) connect(); else joinScreen();
+</script>
+</body>
+</html>
