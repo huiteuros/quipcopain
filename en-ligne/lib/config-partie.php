@@ -33,11 +33,11 @@ function clean_lines($v, int $maxLines): array
 function default_config(): array
 {
     return [
-        'introTime' => 6, 'revealTime' => 9, 'scoreTime' => 10,
+        'introTime' => 6, 'scoreTime' => 10,
         'rounds' => [
-            ['type' => 'duel', 'name' => 'Échauffement', 'announcement' => 'Deux questions chacun. Soyez drôles, ou au moins rapides.', 'points' => 1000, 'bonus' => 250, 'answerTime' => 90, 'voteTime' => 20, 'questions' => []],
-            ['type' => 'duel', 'name' => 'Ça se corse', 'announcement' => 'Les points sont doublés !', 'points' => 2000, 'bonus' => 500, 'answerTime' => 75, 'voteTime' => 20, 'questions' => []],
-            ['type' => 'finale', 'name' => 'La finale', 'announcement' => 'Une seule question, tout le monde répond. Tout peut basculer.', 'points' => 5000, 'bonus' => 1000, 'answerTime' => 60, 'voteTime' => 30, 'questions' => []],
+            ['type' => 'duel', 'name' => 'Échauffement', 'announcement' => 'Deux questions chacun. Soyez drôles, ou au moins rapides.', 'points' => 1000, 'bonus' => 250, 'answerTime' => 90, 'voteTime' => 20, 'revealTime' => 9, 'questions' => []],
+            ['type' => 'duel', 'name' => 'Ça se corse', 'announcement' => 'Les points sont doublés !', 'points' => 2000, 'bonus' => 500, 'answerTime' => 75, 'voteTime' => 20, 'revealTime' => 9, 'questions' => []],
+            ['type' => 'finale', 'name' => 'La finale', 'announcement' => 'Une seule question, tout le monde répond. Tout peut basculer.', 'points' => 5000, 'bonus' => 1000, 'answerTime' => 60, 'voteTime' => 30, 'revealTime' => 15, 'questions' => []],
         ],
     ];
 }
@@ -54,7 +54,6 @@ function clean_config($c): array
     if (count($rounds) > 10) throw new GameError('10 manches au maximum.');
     $out = [
         'introTime' => $int($c['introTime'] ?? null, 600, 'Annonce de manche'),
-        'revealTime' => $int($c['revealTime'] ?? null, 600, 'Résultat du vote'),
         'scoreTime' => $int($c['scoreTime'] ?? null, 600, 'Classement'),
         'rounds' => [],
     ];
@@ -69,6 +68,8 @@ function clean_config($c): array
             'bonus' => $int($r['bonus'] ?? null, 100000, "$n, bonus"),
             'answerTime' => $int($r['answerTime'] ?? null, 1800, "$n, temps de réponse"),
             'voteTime' => $int($r['voteTime'] ?? null, 1800, "$n, temps de vote"),
+            // Avant, cette durée était commune à toutes les manches.
+            'revealTime' => $int($r['revealTime'] ?? $c['revealTime'] ?? null, 600, "$n, affichage du résultat"),
             'questions' => clean_lines($r['questions'] ?? [], 200),
         ];
     }

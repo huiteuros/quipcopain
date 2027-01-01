@@ -206,7 +206,7 @@ class Game
                 'percent' => (int) round($share * 100), 'points' => $points, 'perfect' => $perfect, 'forfeit' => $forfeit];
         }
         $this->s['duels'][$this->s['di']]['result'] = $result;
-        $this->go('reveal', $this->s['cfg']['revealTime']);
+        $this->go('reveal', $r['revealTime'] ?? $this->s['cfg']['revealTime'] ?? 9);
     }
 
     public function next(): void

@@ -183,7 +183,7 @@ function handle(PDO $db, array $conf, string $action, array $b): array
         case 'kick':
             return with_room($db, $room, function ($g) use ($b) { $g->kick((int) ($b['id'] ?? 0)); return []; }, $host);
         case 'getconfig':
-            return with_room($db, $room, fn($g) => ['config' => $g->s['cfg'], 'default' => default_config()], $host);
+            return with_room($db, $room, fn($g) => ['config' => clean_config($g->s['cfg']), 'default' => default_config()], $host);
         case 'config':
             $cfg = clean_config($b['config'] ?? null);
             return with_room($db, $room, function ($g) use ($cfg) { $g->setConfig($cfg); return ['config' => $cfg]; }, $host);

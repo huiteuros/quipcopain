@@ -204,7 +204,8 @@ function roundCard(r, i) {
       numberField('Points par question', r, 'points'),
       numberField('Bonus vote unanime', r, 'bonus'),
       numberField('Temps de réponse (s)', r, 'answerTime'),
-      numberField('Temps de vote (s)', r, 'voteTime')),
+      numberField('Temps de vote (s)', r, 'voteTime'),
+      numberField('Affichage du résultat (s)', r, 'revealTime')),
     h('details', { open: r.questions.length > 0 }, h('summary', null, 'Questions propres à cette manche'),
       questionsField('Une par ligne. Vide : le pool commun est utilisé', r, 5)));
 }
@@ -215,12 +216,12 @@ function drawSettings() {
     h('h1', null, 'Réglages'),
     h('section', null, h('h2', null, 'Manches'), cfg.rounds.map(roundCard),
       h('div', null, h('button', { disabled: cfg.rounds.length >= 10, onclick: () => {
-        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, questions: [] });
+        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, revealTime: 9, questions: [] });
         drawSettings();
       } }, 'Ajouter une manche'))),
     h('section', null, h('h2', null, 'Autres durées'),
       h('p', null, 'En secondes. Pour toutes les durées, 0 = pas de limite : vous cliquez sur « Suivant ».'),
-      h('div', { className: 'champs' }, numberField('Annonce de manche', cfg, 'introTime'), numberField('Résultat du vote', cfg, 'revealTime'), numberField('Classement', cfg, 'scoreTime'))),
+      h('div', { className: 'champs' }, numberField('Annonce de manche', cfg, 'introTime'), numberField('Classement', cfg, 'scoreTime'))),
     h('section', null, h('h2', null, 'Pool de questions'),
       h('p', null, 'Partagé entre toutes les rooms. Les questions les moins jouées sortent en premier. ', h('a', { href: 'questions.html', target: '_blank' }, 'Ajouter des questions'))),
     h('div', { className: 'pied' },
