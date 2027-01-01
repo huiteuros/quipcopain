@@ -6,7 +6,11 @@
 <meta name="robots" content="noindex">
 <title>Quipcopain</title>
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:,">
+<link rel="icon" href="icones/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-title" content="Quipcopain">
 </head>
 <body>
 <div class="tel">
@@ -36,9 +40,13 @@ function joinScreen(message) {
   const code = h('input', { id: 'code', value: room, maxLength: 4, required: true, autocomplete: 'off', autocapitalize: 'characters', className: 'code' });
   const name = h('input', { id: 'pseudo', value: localStorage.getItem('qc-name') || '', maxLength: 16, required: true, autocomplete: 'off' });
   const err = h('p', { className: 'erreur', role: 'alert' }, message || '');
+  // L'app installée s'ouvre sans code : on propose de revenir dans la dernière room.
+  const last = localStorage.getItem('qc-room');
+  const saved = last && localStorage.getItem('qc-player-' + last);
   setClock(null);
   moi.textContent = 'Quipcopain';
-  show('join' + Date.now(), h('h1', null, 'Rejoindre une room'),
+  show('join' + Date.now(), h('img', { src: 'icones/logo.svg', alt: '', width: 72, height: 72 }), h('h1', null, 'Rejoindre une room'),
+    saved && h('button', { onclick: () => { room = last; token = saved; enter(); } }, 'Revenir dans la room ' + last),
     h('form', { onsubmit: async (e) => {
       e.preventDefault();
       room = code.value.trim().toUpperCase();
@@ -46,8 +54,7 @@ function joinScreen(message) {
         token = (await api('join', { room, name: name.value })).token;
         localStorage.setItem(key(), token);
         localStorage.setItem('qc-name', name.value.trim());
-        history.replaceState(null, '', '?r=' + encodeURIComponent(room));
-        connect();
+        enter();
       } catch (x) { err.textContent = x.message; }
     } },
     h('label', { htmlFor: 'code' }, 'Code de la room'), code,
@@ -55,6 +62,12 @@ function joinScreen(message) {
     h('button', { className: 'fort' }, 'Entrer'), err),
     h('p', null, h('a', { href: 'host.html' }, 'Créer une room')),
     h('p', null, h('a', { href: 'questions.html' }, 'Ajouter des questions')));
+}
+
+function enter() {
+  localStorage.setItem('qc-room', room);
+  history.replaceState(null, '', '?r=' + encodeURIComponent(room));
+  connect();
 }
 
 function connect() {
@@ -156,7 +169,7 @@ setInterval(() => {
 }, 200);
 
 token = room && localStorage.getItem(key());
-if (token) connect(); else joinScreen();
+if (token) enter(); else joinScreen();
 </script>
 </body>
 </html>
