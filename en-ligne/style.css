@@ -11,7 +11,9 @@ button:hover:not(:disabled) { border-color: var(--noir); }
 button:disabled { opacity: .45; cursor: default; }
 button.fort { background: var(--jaune); border-color: var(--jaune); }
 input, textarea, select { width: 100%; border: 1px solid #888; border-radius: 8px; background: #fff; padding: .5em .65em; }
-textarea { resize: vertical; }
+textarea { resize: none; }
+#reglages textarea { resize: vertical; }
+.texte, .choix { white-space: pre-line; }
 :focus-visible { outline: 3px solid var(--noir); outline-offset: 2px; }
 .erreur { color: #b3200f; font-weight: 600; min-height: 1.5em; }
 [hidden] { display: none !important; }
@@ -63,6 +65,7 @@ textarea { resize: vertical; }
 .tel h1 { font-size: 32px; }
 .tel h2 { font-size: 26px; }
 .tel input, .tel textarea { font-size: 20px; }
+.tel textarea { min-height: 5.5em; field-sizing: content; } /* grandit avec le texte : pas de défilement interne */
 .tel .choix { text-align: left; font-size: 20px; padding: 18px; border-color: #888; overflow-wrap: anywhere; }
 .tel form { display: grid; gap: 14px; }
 

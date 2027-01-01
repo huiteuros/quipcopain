@@ -10,6 +10,16 @@ function clean_text($v, int $max): string
     return mb_substr(trim(preg_replace('/\s+/u', ' ', $v)), 0, $max);
 }
 
+// Comme clean_text, mais garde les retours à la ligne : sans ligne vide, 5 lignes au maximum.
+function clean_multiline($v, int $max): string
+{
+    if (!is_scalar($v)) return '';
+    $lines = array_map(fn($l) => clean_text($l, $max), preg_split('/\r\n|\r|\n/', (string) $v));
+    $lines = array_values(array_filter($lines, fn($l) => $l !== ''));
+    if (count($lines) > 5) $lines = array_merge(array_slice($lines, 0, 4), [implode(' ', array_slice($lines, 4))]);
+    return rtrim(mb_substr(implode("\n", $lines), 0, $max));
+}
+
 function clean_lines($v, int $maxLines): array
 {
     $out = [];

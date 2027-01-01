@@ -97,7 +97,6 @@ function answerForm(v) {
     try { await api('answer', { room, token, duel: t.id, text: box.value }); refresh(); }
     catch (x) { err.textContent = x.message; sent = false; }
   };
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
   show('a' + t.id,
     h('p', null, t.left > 1 ? `Encore ${t.left} questions` : 'Dernière question'),
     h('h2', null, t.q),

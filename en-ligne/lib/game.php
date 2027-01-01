@@ -272,7 +272,7 @@ class Game
     public function answer(int $pid, $duelId, $text): void
     {
         if ($this->s['phase'] !== 'answer') throw new GameError('Trop tard !');
-        $text = clean_text($text, self::MAX_ANSWER);
+        $text = clean_multiline($text, self::MAX_ANSWER);
         foreach ($this->s['duels'] as $k => $d) {
             if ($d['id'] !== $duelId || !in_array($pid, $d['authors'], true) || isset($d['answers'][$pid])) continue;
             if ($text === '') throw new GameError('Écrivez une réponse.');
