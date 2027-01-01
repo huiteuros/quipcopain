@@ -80,3 +80,7 @@ small { display: block; color: var(--gris); font-size: 15px; }
 .liste { list-style: none; margin: 0; padding: 0; }
 .liste li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--trait); overflow-wrap: anywhere; }
 .liste button { padding: .25em .7em; flex: none; }
+.tel .reponse { padding: 16px; gap: 8px; }
+.tel .reponse .texte { font-size: 20px; }
+.tel .detail, .tel .classement li { font-size: 18px; }
+.reponse.gagnante { background: var(--jaune); border-color: var(--jaune); }

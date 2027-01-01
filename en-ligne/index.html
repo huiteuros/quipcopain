@@ -103,6 +103,28 @@ function voteForm(v) {
     } }, o.text, o.mine ? ' (la vôtre)' : '')), err);
 }
 
+const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
+  h('li', { className: r.rank === 1 && r.score > 0 ? 'premier' : '' }, h('span', null, r.rank + '.'),
+    h('span', null, r.mine ? h('strong', null, r.name + ' (vous)') : r.name), h('span', null, points(r.score)))));
+
+function verdictTitle(v) {
+  const winners = v.result.filter((r) => r.winner);
+  const mine = v.result.find((r) => r.mine);
+  if (!winners.length) return 'Aucun vote';
+  if (mine?.forfeit) return 'Gagné par forfait !';
+  if (mine?.winner) return winners.length > 1 ? 'Égalité !' : mine.perfect ? 'Gagné, à l\'unanimité !' : 'Gagné !';
+  if (mine) return 'Perdu…';
+  return winners.length > 1 ? 'Égalité !' : winners[0].author + ' gagne !';
+}
+
+function verdict(v) {
+  show('r' + v.step, h('h1', null, verdictTitle(v)), h('p', null, v.question),
+    v.result.map((r) => h('div', { className: 'reponse' + (r.winner ? ' gagnante' : '') },
+      h('div', { className: 'texte' }, r.text),
+      h('div', { className: 'detail' }, h('span', null, r.author + (r.mine ? ' (vous)' : '')), h('span', null, `${r.percent} %  ·  +${points(r.points)}`)),
+      r.myVote && h('p', null, 'Votre vote'))));
+}
+
 function render(v) {
   setClock(v.remaining);
   moi.textContent = moi.dataset.name = v.me.playing ? `${v.me.name} · ${points(v.me.score)} pts` : v.me.name;
@@ -112,16 +134,16 @@ function render(v) {
       h('p', null, 'À distance ? ', h('a', { href: pageUrl('host.html', room), target: '_blank' }, 'Ouvrez le grand écran'), ' sur un ordinateur.'));
     case 'intro': return wait('i', v.round.name, v.round.announcement);
     case 'answer':
-      if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.');
-      return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.');
+      if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.', rankingList(v));
+      return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.', rankingList(v));
     case 'vote':
-      if (v.voted) return wait('w', 'A voté !', 'Regardez le grand écran.');
-      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.');
-    case 'reveal': return wait('r', 'Verdict', 'Regardez le grand écran.');
+      if (v.voted) return wait('w', 'A voté !', 'On attend les autres.', rankingList(v));
+      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.', rankingList(v));
+    case 'reveal': return verdict(v);
     case 'scores':
     case 'end':
-      return wait('e', v.me.rank ? (v.me.rank === 1 ? 'Vous êtes en tête !' : `${v.me.rank}e place`) : 'Classement',
-        v.phase === 'end' ? 'Partie terminée.' : 'Regardez le grand écran.');
+      return wait('e', v.me.rank ? (v.me.rank === 1 ? (v.ranking.filter((r) => r.rank === 1).length > 1 ? 'À égalité en tête !' : 'Vous êtes en tête !') : `${v.me.rank}e place`) : 'Classement',
+        v.phase === 'end' ? 'Partie terminée.' : '', rankingList(v));
   }
 }
 

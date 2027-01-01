@@ -344,7 +344,8 @@ class Game
         $v = $this->baseView();
         $me = array_values(array_filter($this->s['players'], fn($p) => $p['id'] === $pid))[0];
         $rank = null;
-        foreach ($this->ranking() as $r) if ($r['id'] === $pid) $rank = $r['rank'];
+        $ranking = $this->ranking();
+        foreach ($ranking as $r) if ($r['id'] === $pid) $rank = $r['rank'];
         $v['me'] = ['name' => $me['name'], 'playing' => $me['playing'], 'score' => $me['score'], 'rank' => $rank];
         if ($v['phase'] === 'answer' && $me['playing']) {
             $left = $this->todo($pid);
@@ -357,6 +358,21 @@ class Game
             $v['canVote'] = $this->canVote($pid);
             $v['voted'] = isset($d['votes'][$pid]);
             $v['options'] = array_map(fn($i, $id) => ['i' => $i, 'text' => $d['answers'][$id], 'mine' => $id === $pid], array_keys($d['order']), $d['order']);
+        }
+        if ($v['phase'] === 'reveal') {
+            $d = $this->duel();
+            $best = max(array_column($d['result'], 'percent'));
+            $v['question'] = $d['q'];
+            // Les résultats sont dans le même ordre que $d['order'].
+            $v['result'] = array_map(fn($r, $id) => array_diff_key($r, ['voters' => 0]) + [
+                'mine' => $id === $pid,
+                'myVote' => ($d['votes'][$pid] ?? null) === $id,
+                'winner' => $best > 0 && $r['percent'] === $best,
+            ], $d['result'], $d['order']);
+            usort($v['result'], fn($a, $b) => $b['percent'] <=> $a['percent']);
+        }
+        if (in_array($v['phase'], ['answer', 'vote', 'scores', 'end'], true)) {
+            $v['ranking'] = array_map(fn($r) => array_diff_key($r, ['id' => 0]) + ['mine' => $r['id'] === $pid], $ranking);
         }
         return $v;
     }
