@@ -164,10 +164,13 @@ class Game
             foreach ($rows as $r) query($this->db, 'UPDATE qc_questions SET uses = uses + 1 WHERE id = ?', [$r['id']]);
             $picked = self::shuffled(array_column($rows, 'text'));
         }
-        $who = $this->contenders();
+        $names = array_column($this->contenders(), 'name');
         $out = [];
         for ($i = 0; $i < $n; $i++) {
-            $out[] = preg_replace_callback('/\{joueur\}/iu', fn() => $who[random_int(0, count($who) - 1)]['name'], $picked[$i % count($picked)]);
+            // Plusieurs {joueur} dans une question : des joueurs différents, tant qu'il y en a assez.
+            $who = self::shuffled($names);
+            $k = 0;
+            $out[] = preg_replace_callback('/\{joueur\}/iu', function () use ($who, &$k) { return $who[$k++ % count($who)]; }, $picked[$i % count($picked)]);
         }
         return $out;
     }

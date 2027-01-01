@@ -69,7 +69,7 @@ async function draw({ role, count }) {
       } catch (x) { err.textContent = x.message; }
     } },
     h('label', { htmlFor: 'q' }, 'Vos questions, une par ligne'), box,
-    h('p', null, 'Écrivez {joueur} pour insérer le pseudo d\'un participant au hasard, par exemple « Ce que {joueur} cache dans son frigo ».'),
+    h('p', null, 'Écrivez {joueur} pour insérer le pseudo d\'un participant au hasard, par exemple « Ce que {joueur} cache dans son frigo ». Si vous l\'écrivez plusieurs fois, ce seront des joueurs différents.'),
     h('label', { htmlFor: 'auteur' }, 'Votre pseudo (facultatif)'), author,
     h('button', { className: 'fort' }, 'Ajouter'), msg, err), added, admin);
   if (role === 'admin') await drawAdmin(admin, setCount);
