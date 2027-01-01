@@ -92,14 +92,18 @@ const scenes = {
     h('h2', null, v.question),
     h('div', { className: answersClass(v.options.length) }, v.options.map((t) => h('div', { className: 'reponse' }, h('div', { className: 'texte' }, t)))),
     h('p', { className: 'grand' }, `Votes : ${v.votes} sur ${v.voters}`),
+    v.blank && h('p', null, `Vote blanc possible : s'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`),
   ],
   reveal: (v) => [
     h('h2', null, v.question),
-    h('div', { className: answersClass(v.result.length) }, v.result.map((r) => h('div', { className: 'reponse' + (r.percent > 0 && r.percent === Math.max(...v.result.map((o) => o.percent)) ? ' gagnante' : '') },
+    h('div', { className: answersClass(v.result.length) }, v.result.map((r) => h('div', { className: 'reponse' + (!v.blank?.won && r.percent > 0 && r.percent === Math.max(...v.result.map((o) => o.percent)) ? ' gagnante' : '') },
       r.perfect && h('div', { className: 'coup' }, 'UNANIME !'),
       h('div', { className: 'texte' }, r.text),
-      h('div', { className: 'detail' }, h('span', null, r.author), h('span', null, `${r.percent} %  ·  +${points(r.points)}`)),
+      h('div', { className: 'detail' }, h('span', null, r.author), h('span', null, `${r.percent} %  ·  ${gain(r.points)}`)),
       h('p', null, r.forfeit ? 'Personne en face : victoire par forfait' : r.voters.length ? 'Votes : ' + r.voters.join(', ') : 'Aucun vote')))),
+    v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
+      h('div', { className: 'detail' }, h('span', null, v.blank.won ? 'Le vote blanc gagne !' : 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
+      h('p', null, 'Votes : ' + v.blank.voters.join(', '))),
   ],
   scores: (v) => [h('h2', null, 'Classement'), rankingList(v)],
   end: (v) => {
@@ -189,6 +193,9 @@ function questionsField(label, obj, rows) {
 
 function roundCard(r, i) {
   const swap = (j) => { [cfg.rounds[i], cfg.rounds[j]] = [cfg.rounds[j], cfg.rounds[i]]; drawSettings(); };
+  const blank = h('label', { className: 'case', hidden: r.type === 'finale' },
+    h('input', { type: 'checkbox', checked: r.blankVote, onchange: (e) => { r.blankVote = e.target.checked; } }),
+    'Autoriser le vote blanc : s\'il gagne, les deux joueurs perdent les points de la question');
   return h('div', { className: 'manche' },
     h('header', null, h('h3', null, `Manche ${i + 1}`), h('div', { className: 'barre' },
       h('button', { disabled: i === 0, 'aria-label': `Monter la manche ${i + 1}`, onclick: () => swap(i - 1) }, '↑'),
@@ -196,7 +203,7 @@ function roundCard(r, i) {
       h('button', { disabled: cfg.rounds.length === 1, onclick: () => { cfg.rounds.splice(i, 1); drawSettings(); } }, 'Supprimer'))),
     h('div', { className: 'champs' },
       textField('Nom', r, 'name', 40),
-      h('label', null, 'Format', h('select', { onchange: (e) => { r.type = e.target.value; } },
+      h('label', null, 'Format', h('select', { onchange: (e) => { r.type = e.target.value; blank.hidden = r.type === 'finale'; } },
         h('option', { value: 'duel', selected: r.type === 'duel' }, 'Duels (2 questions chacun)'),
         h('option', { value: 'finale', selected: r.type === 'finale' }, 'Tous sur la même question')))),
     textField('Annonce', r, 'announcement', 200),
@@ -206,6 +213,7 @@ function roundCard(r, i) {
       numberField('Temps de réponse (s)', r, 'answerTime'),
       numberField('Temps de vote (s)', r, 'voteTime'),
       numberField('Affichage du résultat (s)', r, 'revealTime')),
+    blank,
     h('details', { open: r.questions.length > 0 }, h('summary', null, 'Questions propres à cette manche'),
       questionsField('Une par ligne. Vide : le pool commun est utilisé', r, 5)));
 }
@@ -216,7 +224,7 @@ function drawSettings() {
     h('h1', null, 'Réglages'),
     h('section', null, h('h2', null, 'Manches'), cfg.rounds.map(roundCard),
       h('div', null, h('button', { disabled: cfg.rounds.length >= 10, onclick: () => {
-        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, revealTime: 9, questions: [] });
+        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, revealTime: 9, blankVote: true, questions: [] });
         drawSettings();
       } }, 'Ajouter une manche'))),
     h('section', null, h('h2', null, 'Autres durées'),

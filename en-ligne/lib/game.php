@@ -12,6 +12,7 @@ class Game
     const MIN_PLAYERS = 3;
     const MAX_PLAYERS = 8;      // au-delà, on rejoint comme spectateur votant
     const MAX_ANSWER = 120;
+    const BLANK = 0;            // « joueur » qui reçoit les votes blancs (les vrais commencent à 1)
     const GONE_AFTER = 12;      // secondes sans nouvelles avant de ne plus attendre un téléphone
     const ANSWER_GRACE = 2000;  // marge pour recevoir les brouillons en fin de chrono
 
@@ -196,19 +197,26 @@ class Game
         $r = $this->round();
         $forfeit = count($d['order']) === 1;
         $total = count($d['votes']);
+        $counts = array_count_values($d['votes']);
+        $blankVotes = $counts[self::BLANK] ?? 0;
+        unset($counts[self::BLANK]);
+        // Le vote blanc gagne s'il devance chaque joueur : tous deux perdent alors les points de la question.
+        $blankWins = $blankVotes > max([0, ...array_values($counts)]);
         $result = [];
         foreach ($d['order'] as $id) {
             $voters = array_keys($d['votes'], $id, true);
             $n = count($voters);
             $share = $forfeit ? 1 : ($total ? $n / $total : 0);
             $perfect = !$forfeit && $total >= 2 && $n === $total;
-            $points = (int) round($share * $r['points']) + ($perfect ? $r['bonus'] : 0);
+            $points = $blankWins ? -$r['points'] : (int) round($share * $r['points']) + ($perfect ? $r['bonus'] : 0);
             foreach ($this->s['players'] as &$p) if ($p['id'] === $id) $p['score'] += $points;
             unset($p);
             $result[] = ['text' => $d['answers'][$id], 'author' => $this->nameOf($id), 'voters' => array_map(fn($v) => $this->nameOf($v), $voters),
                 'percent' => (int) round($share * 100), 'points' => $points, 'perfect' => $perfect, 'forfeit' => $forfeit];
         }
         $this->s['duels'][$this->s['di']]['result'] = $result;
+        $this->s['duels'][$this->s['di']]['blank'] = ['won' => $blankWins, 'percent' => $total ? (int) round($blankVotes / $total * 100) : 0,
+            'voters' => array_map(fn($v) => $this->nameOf($v), array_keys($d['votes'], self::BLANK, true))];
         $this->go('reveal', $r['revealTime'] ?? $this->s['cfg']['revealTime'] ?? 9);
     }
 
@@ -272,6 +280,11 @@ class Game
         return $this->round()['type'] === 'finale' ? (bool) array_diff($d['order'], [$pid]) : !in_array($pid, $d['authors'], true);
     }
 
+    private function blankAllowed(): bool
+    {
+        return $this->round()['type'] === 'duel' && ($this->round()['blankVote'] ?? true);
+    }
+
     public function answer(int $pid, $duelId, $text): void
     {
         if ($this->s['phase'] !== 'answer') throw new GameError('Trop tard !');
@@ -288,7 +301,8 @@ class Game
     public function vote(int $pid, $duelId, $choice): void
     {
         if ($this->s['phase'] !== 'vote' || $this->duel()['id'] !== $duelId) throw new GameError('Trop tard !');
-        $target = is_int($choice) ? ($this->duel()['order'][$choice] ?? null) : null;
+        if ($choice === 'blank') $target = $this->blankAllowed() ? self::BLANK : null;
+        else $target = is_int($choice) ? ($this->duel()['order'][$choice] ?? null) : null;
         if ($target === null || $target === $pid || !$this->canVote($pid)) throw new GameError('Vote impossible.');
         if (!isset($this->duel()['votes'][$pid])) {
             $this->s['duels'][$this->s['di']]['votes'][$pid] = $target;
@@ -332,11 +346,13 @@ class Game
             $v['question'] = $d['q'];
             $v['options'] = array_map(fn($id) => $d['answers'][$id], $d['order']);
             $v['votes'] = count($d['votes']);
+            $v['blank'] = $this->blankAllowed();
             $v['voters'] = count(array_filter($this->s['players'], fn($p) => isset($d['votes'][$p['id']]) || ($this->online($p['id']) && $this->canVote($p['id']))));
         }
         if ($phase === 'reveal') {
             $v['question'] = $this->duel()['q'];
             $v['result'] = $this->duel()['result'];
+            $v['blank'] = $this->duel()['blank'] ?? null;
         }
         if ($phase === 'scores' || $phase === 'end') $v['ranking'] = $this->ranking();
         return $v;
@@ -360,17 +376,20 @@ class Game
             $v['duel'] = $d['id'];
             $v['canVote'] = $this->canVote($pid);
             $v['voted'] = isset($d['votes'][$pid]);
+            $v['blank'] = $this->blankAllowed();
             $v['options'] = array_map(fn($i, $id) => ['i' => $i, 'text' => $d['answers'][$id], 'mine' => $id === $pid], array_keys($d['order']), $d['order']);
         }
         if ($v['phase'] === 'reveal') {
             $d = $this->duel();
             $best = max(array_column($d['result'], 'percent'));
+            $blank = $d['blank'] ?? ['won' => false, 'percent' => 0];
+            $v['blank'] = ['won' => $blank['won'], 'percent' => $blank['percent'], 'mine' => ($d['votes'][$pid] ?? null) === self::BLANK];
             $v['question'] = $d['q'];
             // Les résultats sont dans le même ordre que $d['order'].
             $v['result'] = array_map(fn($r, $id) => array_diff_key($r, ['voters' => 0]) + [
                 'mine' => $id === $pid,
                 'myVote' => ($d['votes'][$pid] ?? null) === $id,
-                'winner' => $best > 0 && $r['percent'] === $best,
+                'winner' => !$blank['won'] && $best > 0 && $r['percent'] === $best,
             ], $d['result'], $d['order']);
             usort($v['result'], fn($a, $b) => $b['percent'] <=> $a['percent']);
         }

@@ -113,7 +113,11 @@ function voteForm(v) {
     v.options.map((o) => h('button', { className: 'choix', disabled: o.mine, onclick: async () => {
       try { await api('vote', { room, token, duel: v.duel, choice: o.i }); refresh(); }
       catch (x) { err.textContent = x.message; }
-    } }, o.text, o.mine ? ' (la vôtre)' : '')), err);
+    } }, o.text, o.mine ? ' (la vôtre)' : '')),
+    v.blank && h('button', { className: 'choix blanc', onclick: async () => {
+      try { await api('vote', { room, token, duel: v.duel, choice: 'blank' }); refresh(); }
+      catch (x) { err.textContent = x.message; }
+    } }, 'Vote blanc', h('small', null, `S'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`)), err);
 }
 
 const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
@@ -123,6 +127,7 @@ const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r
 function verdictTitle(v) {
   const winners = v.result.filter((r) => r.winner);
   const mine = v.result.find((r) => r.mine);
+  if (v.blank?.won) return mine ? 'Vote blanc : vous perdez tous les deux !' : 'Le vote blanc gagne !';
   if (!winners.length) return 'Aucun vote';
   if (mine?.forfeit) return 'Gagné par forfait !';
   if (mine?.winner) return winners.length > 1 ? 'Égalité !' : mine.perfect ? 'Gagné, à l\'unanimité !' : 'Gagné !';
@@ -134,8 +139,11 @@ function verdict(v) {
   show('r' + v.step, h('h1', null, verdictTitle(v)), h('p', null, v.question),
     v.result.map((r) => h('div', { className: 'reponse' + (r.winner ? ' gagnante' : '') },
       h('div', { className: 'texte' }, r.text),
-      h('div', { className: 'detail' }, h('span', null, r.author + (r.mine ? ' (vous)' : '')), h('span', null, `${r.percent} %  ·  +${points(r.points)}`)),
-      r.myVote && h('p', null, 'Votre vote'))));
+      h('div', { className: 'detail' }, h('span', null, r.author + (r.mine ? ' (vous)' : '')), h('span', null, `${r.percent} %  ·  ${gain(r.points)}`)),
+      r.myVote && h('p', null, 'Votre vote'))),
+    v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
+      h('div', { className: 'detail' }, h('span', null, 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
+      v.blank.mine && h('p', null, 'Votre vote')));
 }
 
 function render(v) {

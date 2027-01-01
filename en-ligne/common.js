@@ -23,6 +23,7 @@ async function api(action, body) {
 }
 
 const points = (n) => n.toLocaleString('fr-FR');
+const gain = (n) => (n < 0 ? '−' : '+') + points(Math.abs(n));
 const roomFromUrl = () => (new URLSearchParams(location.search).get('r') || '').toUpperCase().slice(0, 4);
 const pageUrl = (page, room) => new URL((page || './') + (room ? '?r=' + room : ''), location.href).href;
 

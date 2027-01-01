@@ -99,3 +99,6 @@ small { display: block; color: var(--gris); font-size: 15px; }
 .liste .barre { flex: none; gap: 8px; }
 .correction { display: grid; gap: 10px; width: 100%; }
 @media (max-width: 560px) { .liste li { flex-direction: column; align-items: stretch; gap: 8px; } }
+.tel .choix.blanc { border-style: dashed; }
+.reglages label.case { grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.case input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--noir); }

@@ -32,14 +32,14 @@ function clean_lines($v, int $maxLines): array
 
 function default_config(): array
 {
-    return [
+    return clean_config([
         'introTime' => 6, 'scoreTime' => 10,
         'rounds' => [
             ['type' => 'duel', 'name' => 'Échauffement', 'announcement' => 'Deux questions chacun. Soyez drôles, ou au moins rapides.', 'points' => 1000, 'bonus' => 250, 'answerTime' => 90, 'voteTime' => 20, 'revealTime' => 9, 'questions' => []],
             ['type' => 'duel', 'name' => 'Ça se corse', 'announcement' => 'Les points sont doublés !', 'points' => 2000, 'bonus' => 500, 'answerTime' => 75, 'voteTime' => 20, 'revealTime' => 9, 'questions' => []],
             ['type' => 'finale', 'name' => 'La finale', 'announcement' => 'Une seule question, tout le monde répond. Tout peut basculer.', 'points' => 5000, 'bonus' => 1000, 'answerTime' => 60, 'voteTime' => 30, 'revealTime' => 15, 'questions' => []],
         ],
-    ];
+    ]);
 }
 
 function clean_config($c): array
@@ -64,6 +64,7 @@ function clean_config($c): array
             'type' => ($r['type'] ?? '') === 'finale' ? 'finale' : 'duel',
             'name' => clean_text($r['name'] ?? '', 40) ?: $n,
             'announcement' => clean_text($r['announcement'] ?? '', 200),
+            'blankVote' => (bool) ($r['blankVote'] ?? true), // sans effet en finale
             'points' => $int($r['points'] ?? null, 100000, "$n, points"),
             'bonus' => $int($r['bonus'] ?? null, 100000, "$n, bonus"),
             'answerTime' => $int($r['answerTime'] ?? null, 1800, "$n, temps de réponse"),
