@@ -38,23 +38,38 @@ async function enter(err) {
   }
 }
 
+// Champs de la variable {liste}, visibles seulement quand le texte de box la contient.
+function listFields(box, q) {
+  const values = h('textarea', { rows: 5, placeholder: 'une raclette\nun tracteur\nma belle-mère', value: (q?.list || []).join('\n') });
+  const count = h('input', { type: 'number', min: 1, max: 5, required: true, value: q?.listCount || 1 });
+  const el = h('div', { className: 'variable' },
+    h('label', null, 'Valeurs de {liste}, une par ligne', values),
+    h('label', null, 'Combien en afficher (1 à 5)', count));
+  const update = () => { el.hidden = count.disabled = !/\{liste\}/i.test(box.value); };
+  box.addEventListener('input', update);
+  update();
+  return { el, update, clear: () => { values.value = ''; count.value = 1; update(); },
+    data: () => (el.hidden ? {} : { list: values.value.split('\n'), listCount: Number(count.value) }) };
+}
+
 // Une ligne de question, avec correction sur place. buttons : boutons en plus de « Corriger ».
 function questionItem(q, details, ...buttons) {
   const li = h('li', null);
-  const view = () => li.replaceChildren(h('span', null, q.text, details && h('small', null, details)),
+  const view = () => li.replaceChildren(h('span', null, q.text, q.listCount > 0 && h('small', null, `${q.listCount} au hasard parmi : ${q.list.join(', ')}`), details && h('small', null, details)),
     h('div', { className: 'barre' }, h('button', { 'aria-label': `Corriger : ${q.text}`, onclick: edit }, 'Corriger'), buttons));
   const edit = () => {
     const box = h('textarea', { rows: 3, maxLength: 200, value: q.text, 'aria-label': 'Question corrigée' });
     const err = h('p', { className: 'erreur', role: 'alert' });
+    const list = listFields(box, q);
     const save = async (e) => {
       e.preventDefault();
       try {
-        q.text = (await api('edit', { code, id: q.id, key: q.key, text: box.value })).text;
+        Object.assign(q, await api('edit', { code, id: q.id, key: q.key, text: box.value, ...list.data() }));
         view();
         li.querySelector('button').focus();
       } catch (x) { err.textContent = x.message; }
     };
-    const form = h('form', { className: 'correction', onsubmit: save }, box,
+    const form = h('form', { className: 'correction', onsubmit: save }, box, list.el,
       h('div', { className: 'barre' }, h('button', { className: 'fort' }, 'Enregistrer'), h('button', { type: 'button', onclick: view }, 'Annuler')), err);
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); }
@@ -72,9 +87,10 @@ async function draw({ role, count }) {
   const setCount = (n) => { total.textContent = n + (n > 1 ? ' questions' : ' question') + ' dans le pool.'; };
   setCount(count);
   const box = h('textarea', { id: 'q', rows: 5, required: true, placeholder: 'Le pire nom pour un bateau' });
-  const author = h('input', { id: 'auteur', maxLength: 16, autocomplete: 'off', value: localStorage.getItem('qc-name') || '' });
+  const author = h('input', { id: 'auteur', maxLength: 21, autocomplete: 'off', value: localStorage.getItem('qc-name') || '' });
   const msg = h('p', { role: 'status' });
   const err = h('p', { className: 'erreur', role: 'alert' });
+  const list = listFields(box);
   const added = h('ul', { className: 'liste' });
   const admin = h('section', null);
 
@@ -87,18 +103,20 @@ async function draw({ role, count }) {
       if (long) { err.textContent = `Trop longue (200 caractères maximum) : « ${long.slice(0, 40)}… »`; return; }
       if (lines.length > 50) { err.textContent = '50 questions au maximum par envoi.'; return; }
       try {
-        const r = await api('add', { code, questions: lines, author: author.value });
+        const r = await api('add', { code, questions: lines, author: author.value, ...list.data() });
         const n = r.added.length, d = r.duplicates;
         msg.textContent = `${n} ${n > 1 ? 'questions ajoutées' : 'question ajoutée'}.` + (d ? ` ${d} déjà dans le pool.` : '');
         if (role !== 'admin') r.added.forEach((q) => added.prepend(questionItem(q)));
         setCount(r.count);
         box.value = '';
+        list.clear();
         box.focus();
         if (role === 'admin') drawAdmin(admin, setCount);
       } catch (x) { err.textContent = x.message; }
     } },
     h('label', { htmlFor: 'q' }, 'Vos questions, une par ligne'), box,
     h('p', null, 'Écrivez {joueur} pour insérer le pseudo d\'un participant au hasard, par exemple « Ce que {joueur} cache dans son frigo ». Si vous l\'écrivez plusieurs fois, ce seront des joueurs différents.'),
+    h('p', null, 'Écrivez {liste} pour insérer des valeurs tirées au hasard dans votre propre liste, par exemple « Le point commun entre {liste} ». Si vous envoyez plusieurs questions avec {liste}, elles partagent la même.'), list.el,
     h('label', { htmlFor: 'auteur' }, 'Votre pseudo (facultatif)'), author,
     h('button', { className: 'fort' }, 'Ajouter'), msg, err), added, admin);
   if (role === 'admin') await drawAdmin(admin, setCount);
@@ -108,7 +126,7 @@ async function drawAdmin(el, setCount) {
   const { questions } = await api('questions', { code });
   const list = h('ul', { className: 'liste' });
   const fill = (filter) => list.replaceChildren(...questions.filter((q) => (q.text + ' ' + q.author).toLowerCase().includes(filter.toLowerCase())).map((q) =>
-    questionItem(q, [q.author, `jouée ${q.uses} fois`].filter(Boolean).join(' · '),
+    questionItem(q, [q.author, `jouée ${q.uses} fois`, q.likes > 0 && `${q.likes} ${q.likes > 1 ? 'likes' : 'like'}`].filter(Boolean).join(' · '),
       h('button', { 'aria-label': `Supprimer : ${q.text}`, onclick: async (e) => {
         if (!confirm(`Supprimer « ${q.text} » ?`)) return;
         e.target.disabled = true;

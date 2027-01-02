@@ -104,6 +104,7 @@ const scenes = {
     v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
       h('div', { className: 'detail' }, h('span', null, v.blank.won ? 'Le vote blanc gagne !' : 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
       h('p', null, 'Votes : ' + v.blank.voters.join(', '))),
+    v.likes > 0 && h('p', null, `♥ Question likée par ${v.likes} ${v.likes > 1 ? 'joueurs' : 'joueur'}`),
   ],
   scores: (v) => [h('h2', null, 'Classement'), rankingList(v)],
   end: (v) => {
@@ -231,7 +232,7 @@ function drawSettings() {
       h('p', null, 'En secondes. Pour toutes les durées, 0 = pas de limite : vous cliquez sur « Suivant ».'),
       h('div', { className: 'champs' }, numberField('Annonce de manche', cfg, 'introTime'), numberField('Classement', cfg, 'scoreTime'))),
     h('section', null, h('h2', null, 'Pool de questions'),
-      h('p', null, 'Partagé entre toutes les rooms. Les questions les moins jouées sortent en premier. ', h('a', { href: 'questions.html', target: '_blank' }, 'Ajouter des questions'))),
+      h('p', null, 'Partagé entre toutes les rooms. Les questions likées sortent plus souvent, celles déjà jouées moins souvent. ', h('a', { href: 'questions.html', target: '_blank' }, 'Ajouter des questions'))),
     h('div', { className: 'pied' },
       h('button', { className: 'fort', onclick: async () => {
         try {
