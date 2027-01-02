@@ -31,6 +31,8 @@ Une manche se joue en duels (deux joueurs par question), en trios (trois joueurs
 
 Chaque manche peut aussi cacher une ou plusieurs quêtes, chacune sur la réponse d'un joueur (obtenir le vote d'un joueur précis, ne recevoir aucun vote, faire gagner le vote blanc ou gagner avec un seul mot), pour un bonus de 80 % des points de la question.
 
+Le grand écran joue des bruitages fabriqués par le navigateur, avec un bouton pour couper le son.
+
 Le **code copains** permet de créer une room et d'ajouter des questions. Le **code admin** permet aussi de voir et de supprimer les questions.
 
 `config.php` contient des secrets : il est ignoré par Git et ne doit pas être publié.

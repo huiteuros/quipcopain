@@ -15,13 +15,14 @@
 <body>
 <main id="accueil" class="reglages" hidden></main>
 <div id="jeu" class="hote" hidden>
-  <div class="bandeau"><span id="info"></span><span id="chrono" class="chrono"></span></div>
+  <div class="bandeau"><span id="info"></span><button id="son" class="son" type="button"></button><span id="chrono" class="chrono"></span></div>
   <main id="scene" class="scene"></main>
   <div id="barre" class="barre"></div>
 </div>
 <div id="reglages" class="reglages" hidden></div>
 <script src="common.js"></script>
 <script src="qr.js"></script>
+<script src="sons.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const room = roomFromUrl();
@@ -148,19 +149,24 @@ let last = '';
 if (!room) home();
 else {
   $('jeu').hidden = false;
+  sound.init();
   refresh = loop(async () => {
     try {
       const v = await api('screen', { room });
       if (v.unknown) { setClock(null); home('La room ' + room + ' n\'existe pas ou a expiré.'); return false; }
+      const left = secondsLeft();
       setClock(v.remaining);
       const now = JSON.stringify({ ...v, remaining: 0 });
-      if (now !== last) { last = now; view = v; notice = ''; render(); }
+      if (now !== last) { last = now; sound.play(soundsFor(view, v, left)); view = v; notice = ''; render(); }
     } catch { last = ''; $('info').textContent = 'Connexion au serveur perdue…'; }
   }, 1000);
 }
 
+let ticked = null;
 setInterval(() => {
   const s = secondsLeft();
+  if (s !== ticked && s > 0 && s <= 5 && ['answer', 'vote'].includes(view?.phase)) sound.play(['tic']);
+  ticked = s;
   $('chrono').textContent = s ?? '';
   $('chrono').classList.toggle('urgent', s !== null && s <= 10 && ['answer', 'vote'].includes(view?.phase));
 }, 200);
