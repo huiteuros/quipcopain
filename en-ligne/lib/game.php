@@ -15,6 +15,7 @@ class Game
     const RECENT = 43200;       // une question jouée il y a moins de 12 h ne revient qu'en dernier recours
     const BLANK = 0;            // « joueur » qui reçoit les votes blancs (les vrais commencent à 1)
     const QUEST_SHARE = 0.8;    // bonus d'une quête réussie, en part des points de la question
+    const QUEST_CHANCE = 25;    // une quête est garantie par manche ; chances (en %) d'en avoir une de plus, pour chaque autre duel
     const GONE_AFTER = 12;      // secondes sans nouvelles avant de ne plus attendre un téléphone
     const ANSWER_GRACE = 2000;  // marge pour recevoir les brouillons en fin de chrono
 
@@ -155,14 +156,45 @@ class Game
         foreach ($groups as $k => $authors) {
             $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'q' => $qs[$k]['text'], 'qid' => $qs[$k]['id'], 'likes' => [], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
         }
-        // Quête cachée : obtenir le vote d'un joueur précis. Chacun est la cible d'un seul autre,
-        // et vote forcément dans au moins un des duels de celui qui le vise.
-        $this->s['quests'] = [];
-        if ($this->round()['quests'] ?? true) {
-            $shift = random_int(1, $n - 1);
-            foreach ($ids as $k => $id) $this->s['quests'][$id] = ['target' => $ids[($k + $shift) % $n], 'done' => false];
-        }
+        $this->s['quests'] = ($this->round()['quests'] ?? true) ? $this->dealQuests($ids) : [];
         $this->go('intro', $this->s['cfg']['introTime']);
+    }
+
+    // Quêtes cachées, chacune liée à une seule réponse : au moins une par manche, les autres sont occasionnelles.
+    // Jamais deux dans le même duel ni pour le même joueur : le duel n° k oppose $ids[k] à son voisin,
+    // et la quête va toujours du même côté. En finale, plusieurs joueurs peuvent en avoir une.
+    private function dealQuests(array $ids): array
+    {
+        $types = ['vote', 'boude', 'minimaliste'];
+        if ($this->blankAllowed()) $types[] = 'rebelle';
+        $deck = [];
+        while (count($deck) < count($ids)) $deck = array_merge($deck, self::shuffled($types));
+        $finale = $this->round()['type'] === 'finale';
+        $side = random_int(0, 1);
+        $quests = [];
+        foreach (self::shuffled(array_keys($ids)) as $k) {
+            if ($quests && random_int(1, 100) > self::QUEST_CHANCE) continue;
+            $id = $ids[($k + $side) % count($ids)];
+            $duel = $finale ? 0 : $k;
+            // La cible doit pouvoir voter sur cette réponse.
+            $voters = array_values(array_diff($ids, $finale ? [$id] : $this->s['duels'][$duel]['authors']));
+            $quests[$id] = ['type' => $deck[$k], 'duel' => $duel, 'target' => $deck[$k] === 'vote' ? self::shuffled($voters)[0] : null, 'done' => false];
+        }
+        return $quests;
+    }
+
+    // $counts : nombre de votes par joueur, sans les votes blancs.
+    private function questDone(array $q, int $pid, array $d, array $counts, bool $blankWins): bool
+    {
+        if (!$d['votes'] || count($d['order']) < 2) return false; // forfait ou aucun vote : rien à gagner
+        $mine = $counts[$pid] ?? 0;
+        unset($counts[$pid]);
+        return match ($q['type']) {
+            'vote' => ($d['votes'][$q['target']] ?? null) === $pid,
+            'boude' => $mine === 0,
+            'rebelle' => $blankWins,
+            'minimaliste' => !$blankWins && $mine > max([0, ...array_values($counts)]) && !preg_match('/\s/u', $d['answers'][$pid]),
+        };
     }
 
     private static function shuffled(array $a): array
@@ -229,7 +261,23 @@ class Game
     private function questView(int $pid): ?array
     {
         $q = $this->s['quests'][$pid] ?? null;
-        return $q ? ['name' => $this->nameOf($pid), 'target' => $this->nameOf($q['target']), 'points' => $this->questPoints(), 'done' => $q['done']] : null;
+        if (!isset($q['type'])) return null;
+        return ['type' => $q['type'], 'name' => $this->nameOf($pid), 'target' => $q['target'] ? $this->nameOf($q['target']) : null,
+            'points' => $this->questPoints(), 'done' => $q['done']];
+    }
+
+    // Pour son joueur : la question concernée, et si c'est celle qu'il a sous les yeux.
+    private function myQuest(int $pid): ?array
+    {
+        $v = $this->questView($pid);
+        if (!$v) return null;
+        $k = $this->s['quests'][$pid]['duel'];
+        $now = match ($this->s['phase']) {
+            'answer' => $this->todo($pid)[0]['id'] ?? null,
+            'vote', 'reveal' => $this->duel()['id'],
+            default => null,
+        };
+        return $v + ['question' => $this->s['duels'][$k]['q'], 'here' => $this->s['duels'][$k]['id'] === $now];
     }
 
     private function openVote(int $i): void
@@ -264,17 +312,19 @@ class Game
             $n = count($voters);
             $share = $forfeit ? 1 : ($total ? $n / $total : 0);
             $perfect = !$forfeit && $total >= 2 && $n === $total;
-            $points = $blankWins ? -$r['points'] : (int) round($share * $r['points']) + ($perfect ? $r['bonus'] : 0);
+            $q = $this->s['quests'][$id] ?? [];
+            // Le rebelle qui fait gagner le vote blanc est le seul à ne pas perdre de points.
+            $rebel = ($q['type'] ?? '') === 'rebelle' && $q['duel'] === $this->s['di'];
+            $points = $blankWins ? ($rebel ? 0 : -$r['points']) : (int) round($share * $r['points']) + ($perfect ? $r['bonus'] : 0);
             foreach ($this->s['players'] as &$p) if ($p['id'] === $id) $p['score'] += $points;
             unset($p);
             $result[] = ['text' => $d['answers'][$id], 'author' => $this->nameOf($id), 'voters' => array_map(fn($v) => $this->nameOf($v), $voters),
                 'percent' => (int) round($share * 100), 'points' => $points, 'perfect' => $perfect, 'forfeit' => $forfeit];
         }
-        // Une quête ne rapporte qu'une fois par manche, même si la cible vote deux fois pour le joueur.
         $quests = [];
         foreach ($d['order'] as $id) {
             $q = $this->s['quests'][$id] ?? null;
-            if (!$q || $q['done'] || ($d['votes'][$q['target']] ?? null) !== $id) continue;
+            if (!isset($q['type']) || $q['duel'] !== $this->s['di'] || !$this->questDone($q, $id, $d, $counts, $blankWins)) continue;
             $this->s['quests'][$id]['done'] = true;
             foreach ($this->s['players'] as &$p) if ($p['id'] === $id) $p['score'] += $this->questPoints();
             unset($p);
@@ -434,7 +484,7 @@ class Game
             $v['likes'] = count($this->duel()['likes'] ?? []);
         }
         if ($phase === 'intro' && ($this->s['quests'] ?? [])) $v['questPoints'] = $this->questPoints();
-        if ($phase === 'scores') $v['quests'] = array_map(fn($id) => $this->questView($id), array_keys($this->s['quests'] ?? []));
+        if ($phase === 'scores') $v['quests'] = array_values(array_filter(array_map(fn($id) => $this->questView($id), array_keys($this->s['quests'] ?? []))));
         if ($phase === 'scores' || $phase === 'end') $v['ranking'] = $this->ranking();
         return $v;
     }
@@ -447,7 +497,7 @@ class Game
         $ranking = $this->ranking();
         foreach ($ranking as $r) if ($r['id'] === $pid) $rank = $r['rank'];
         $v['me'] = ['name' => $me['name'], 'playing' => $me['playing'], 'score' => $me['score'], 'rank' => $rank];
-        if (!in_array($v['phase'], ['lobby', 'end'], true)) $v['quest'] = $this->questView($pid); // la sienne uniquement
+        if (!in_array($v['phase'], ['lobby', 'end'], true)) $v['quest'] = $this->myQuest($pid); // la sienne uniquement
         if ($v['phase'] === 'lobby' || $v['phase'] === 'end') {
             $leader = $this->leader();
             $v['leader'] = ['me' => ($leader['id'] ?? null) === $pid, 'name' => $leader['name'] ?? ''];

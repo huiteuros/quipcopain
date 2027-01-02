@@ -88,15 +88,18 @@ function connect(quiet) {
   }, 1000);
 }
 
-// Quête cachée du joueur. Elle n'est montrée qu'à lui jusqu'à ce qu'elle réussisse ou que la manche finisse.
+// Quête cachée du joueur, liée à une seule de ses réponses. Montrée à lui seul, quand cette réponse est en jeu.
 function questCard(v) {
   const q = v.quest;
-  if (!q) return null;
-  const over = v.phase === 'scores';
+  const waiting = v.phase === 'answer' && !v.todo;
+  if (!q || !(q.here || waiting || v.phase === 'scores')) return null;
+  const over = v.phase === 'scores' || v.phase === 'reveal';
+  const goal = questGoal(q);
   return h('div', { className: 'quete' + (q.done ? ' reussie' : '') },
     h('strong', null, q.done ? `Quête réussie : ${gain(q.points)} points` : over ? 'Quête ratée' : 'Votre quête cachée'),
-    h('p', null, q.done ? `${q.target} a voté pour vous.` : over ? `${q.target} n'a pas voté pour vous.`
-      : `Faites en sorte ${elide('que', q.target)} vote pour vous. Bonus : ${points(q.points)} points.`));
+    !q.here && h('p', null, `« ${q.question} »`),
+    h('p', null, over ? `Il fallait ${goal}.` : `${q.here ? 'Pour cette réponse' : 'Pour votre réponse'} : ${goal}. Bonus : ${points(q.points)} points.`),
+    !over && q.type === 'rebelle' && h('p', null, 'Si le vote blanc gagne, vous ne perdez pas de points.'));
 }
 
 function answerForm(v) {
@@ -174,7 +177,7 @@ function verdict(v) {
     v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
       h('div', { className: 'detail' }, h('span', null, 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
       v.blank.mine && h('p', null, 'Votre vote')),
-    v.quests?.map((q) => h('p', { className: 'quete reussie' }, questLine(q))), likeButton(v));
+    v.quests?.map((q) => h('p', { className: 'quete reussie' }, questLine(q))), !v.quest?.done && questCard(v), likeButton(v));
 }
 
 // Bouton du premier arrivé, ou nom de celui qui peut lancer.
@@ -197,7 +200,7 @@ function render(v) {
   switch (v.phase) {
     case 'lobby': return wait('l' + who, 'Vous êtes dans la room', '', [playControl(v, 'Lancer la partie'),
       h('p', null, 'À distance ? ', h('a', { href: pageUrl('host.html', room), target: '_blank' }, 'Ouvrez le grand écran'), ' sur un ordinateur.')].flat());
-    case 'intro': return wait('i', v.round.name, v.round.announcement, questCard(v));
+    case 'intro': return wait('i', v.round.name, v.round.announcement);
     case 'answer':
       if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.', rankingList(v));
       return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.', [questCard(v), rankingList(v)]);

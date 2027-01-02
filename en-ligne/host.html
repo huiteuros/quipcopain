@@ -83,7 +83,7 @@ const scenes = {
     h('h1', null, v.round.name),
     v.round.announcement && h('p', { className: 'grand' }, v.round.announcement),
     h('p', { className: 'grand' }, `${points(v.round.points)} points à partager par question` + (v.round.bonus ? `, et ${points(v.round.bonus)} de bonus pour un vote unanime.` : '.')),
-    v.questPoints > 0 && h('p', { className: 'grand' }, `Une quête cachée attend chaque joueur sur son téléphone : ${points(v.questPoints)} points à la clé.`),
+    v.questPoints > 0 && h('p', { className: 'grand' }, `Au moins une quête cachée se promène sur vos téléphones : ${points(v.questPoints)} points à la clé.`),
   ],
   answer: (v) => [
     h('h1', null, 'À vos téléphones !'),
@@ -109,7 +109,7 @@ const scenes = {
     v.likes > 0 && h('p', null, `♥ Question likée par ${v.likes} ${v.likes > 1 ? 'joueurs' : 'joueur'}`),
   ],
   scores: (v) => {
-    const names = (done) => v.quests.filter((q) => q.done === done).map((q) => `${q.name} (vote ${elide('de', q.target)})`).join(', ');
+    const names = (done) => v.quests.filter((q) => q.done === done).map((q) => `${q.name} (${questGoal(q)})`).join(', ');
     return [h('h2', null, 'Classement'), rankingList(v), v.quests?.length > 0 && h('div', { className: 'quetes' },
       h('p', null, h('strong', null, 'Quêtes réussies : '), names(true) || 'aucune'),
       h('p', null, h('strong', null, 'Quêtes ratées : '), names(false) || 'aucune'))];
@@ -224,7 +224,7 @@ function roundCard(r, i) {
     blank,
     h('label', { className: 'case' },
       h('input', { type: 'checkbox', checked: r.quests, onchange: (e) => { r.quests = e.target.checked; } }),
-      'Quêtes cachées : chaque joueur doit obtenir le vote d\'un autre, pour un bonus de 80 % des points de la question'),
+      'Quêtes cachées : au moins une mission secrète par manche, sur la réponse d\'un joueur, pour un bonus de 80 % des points de la question'),
     h('details', { open: r.questions.length > 0 }, h('summary', null, 'Questions propres à cette manche'),
       questionsField('Une par ligne. Vide : le pool commun est utilisé', r, 5)));
 }
