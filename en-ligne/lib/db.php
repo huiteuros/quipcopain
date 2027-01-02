@@ -40,13 +40,36 @@ function install(PDO $db): void
     $db->exec("CREATE TABLE IF NOT EXISTS qc_questions (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         text VARCHAR(200) NOT NULL,
-        author VARCHAR(16) NOT NULL DEFAULT '',
+        author VARCHAR(21) NOT NULL DEFAULT '',
         uses INT UNSIGNED NOT NULL DEFAULT 0,
+        likes INT UNSIGNED NOT NULL DEFAULT 0,
+        last_used INT UNSIGNED NOT NULL DEFAULT 0,
+        list_values TEXT NULL,
+        list_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
         created_at INT UNSIGNED NOT NULL,
         UNIQUE KEY text (text)) $opt");
+    upgrade($db);
     if (!query($db, 'SELECT COUNT(*) FROM qc_questions')->fetchColumn()) {
         foreach (file(__DIR__ . '/questions-depart.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $q) {
             query($db, 'INSERT IGNORE INTO qc_questions (text, created_at) VALUES (?, ?)', [trim($q), time()]);
         }
     }
+}
+
+// Met à niveau une table créée par une version précédente, sans toucher aux questions.
+function upgrade(PDO $db): void
+{
+    $have = array_column($db->query('SHOW COLUMNS FROM qc_questions')->fetchAll(), 'Type', 'Field');
+    $add = [
+        'likes' => 'INT UNSIGNED NOT NULL DEFAULT 0',
+        'last_used' => 'INT UNSIGNED NOT NULL DEFAULT 0',
+        'list_values' => 'TEXT NULL',
+        'list_count' => 'TINYINT UNSIGNED NOT NULL DEFAULT 0',
+    ];
+    foreach ($add as $name => $type) {
+        if (isset($have[$name])) continue;
+        try { $db->exec("ALTER TABLE qc_questions ADD COLUMN $name $type"); }
+        catch (PDOException $e) { if ($e->getCode() !== '42S21') throw $e; } // ajoutée au même instant par une autre requête
+    }
+    if (strtolower($have['author']) === 'varchar(16)') $db->exec("ALTER TABLE qc_questions MODIFY author VARCHAR(21) NOT NULL DEFAULT ''");
 }

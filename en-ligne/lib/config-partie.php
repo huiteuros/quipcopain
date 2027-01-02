@@ -20,14 +20,28 @@ function clean_multiline($v, int $max): string
     return rtrim(mb_substr(implode("\n", $lines), 0, $max));
 }
 
-function clean_lines($v, int $maxLines): array
+function clean_lines($v, int $maxLines, int $maxLength = 200): array
 {
     $out = [];
     foreach (is_array($v) ? $v : [] as $q) {
-        $q = clean_text($q, 200);
+        $q = clean_text($q, $maxLength);
         if ($q !== '') $out[$q] = $q;
     }
     return array_slice(array_values($out), 0, $maxLines);
+}
+
+// Question du pool. Si elle contient {liste}, $b['list'] donne les valeurs et $b['listCount'] combien en afficher.
+function clean_question($text, array $b): array
+{
+    $text = clean_text($text, 200);
+    if ($text === '') throw new GameError('La question ne peut pas être vide.');
+    if (!preg_match('/\{liste\}/iu', $text)) return ['text' => $text, 'list' => [], 'listCount' => 0];
+    $list = clean_lines($b['list'] ?? [], 50, 80);
+    if (count($list) < 2) throw new GameError('Donnez au moins 2 valeurs à la liste.');
+    $max = min(5, count($list));
+    $count = filter_var($b['listCount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => $max]]);
+    if ($count === false) throw new GameError("Nombre de valeurs à afficher : entre 1 et $max.");
+    return ['text' => $text, 'list' => $list, 'listCount' => $count];
 }
 
 function default_config(): array
@@ -60,6 +74,7 @@ function clean_config($c): array
     foreach ($rounds as $i => $r) {
         $n = 'Manche ' . ($i + 1);
         if (!is_array($r)) throw new GameError("$n : réglages illisibles.");
+        if (preg_grep('/\{liste\}/iu', clean_lines($r['questions'] ?? [], 200))) throw new GameError("$n : {liste} ne marche que dans le pool commun.");
         $out['rounds'][] = [
             'type' => ($r['type'] ?? '') === 'finale' ? 'finale' : 'duel',
             'name' => clean_text($r['name'] ?? '', 40) ?: $n,

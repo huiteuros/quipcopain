@@ -63,6 +63,11 @@ function edit_key(array $conf, int $id): string
     return hash_hmac('sha256', "question:$id", $conf['code_admin']);
 }
 
+function list_json(array $q): ?string
+{
+    return $q['list'] ? json_encode($q['list'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : null;
+}
+
 function room_code($v): string
 {
     return is_string($v) ? strtoupper(substr(trim($v), 0, 4)) : '';
@@ -128,34 +133,40 @@ function handle(PDO $db, array $conf, string $action, array $b): array
             if (!$lines) throw new GameError('Écrivez au moins une question.');
             $count = (int) query($db, 'SELECT COUNT(*) FROM qc_questions')->fetchColumn();
             if ($count + count($lines) > MAX_QUESTIONS) throw new GameError('Le pool est plein.');
-            $author = clean_text($b['author'] ?? '', 16);
+            $author = clean_text($b['author'] ?? '', 21);
             $added = [];
-            foreach ($lines as $q) {
-                if (query($db, 'INSERT IGNORE INTO qc_questions (text, author, created_at) VALUES (?, ?, ?)', [$q, $author, time()])->rowCount()) {
+            foreach (array_map(fn($l) => clean_question($l, $b), $lines) as $q) {
+                if (query($db, 'INSERT IGNORE INTO qc_questions (text, author, list_values, list_count, created_at) VALUES (?, ?, ?, ?, ?)',
+                    [$q['text'], $author, list_json($q), $q['listCount'], time()])->rowCount()) {
                     $id = (int) $db->lastInsertId();
-                    $added[] = ['id' => $id, 'text' => $q, 'key' => edit_key($conf, $id)];
+                    $added[] = ['id' => $id, 'key' => edit_key($conf, $id)] + $q;
                 }
             }
             return ['added' => $added, 'duplicates' => count($lines) - count($added), 'count' => $count + count($added)];
 
         case 'questions':
             if (role($db, $conf, $b['code'] ?? null) !== 'admin') throw new GameError('Réservé à l\'admin.');
-            return ['questions' => query($db, 'SELECT id, text, author, uses FROM qc_questions ORDER BY id DESC')->fetchAll()];
+            $rows = query($db, 'SELECT id, text, author, uses, likes, list_values, list_count AS listCount FROM qc_questions ORDER BY id DESC')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['list'] = json_decode($r['list_values'] ?? '[]', true) ?: [];
+                unset($r['list_values']);
+            }
+            unset($r);
+            return ['questions' => $rows];
 
         case 'edit':
             $id = (int) ($b['id'] ?? 0);
             $key = is_string($b['key'] ?? null) ? $b['key'] : '';
             if (role($db, $conf, $b['code'] ?? null) !== 'admin' && !hash_equals(edit_key($conf, $id), $key)) throw new GameError('Vous ne pouvez corriger que vos questions.');
-            $text = clean_text($b['text'] ?? '', 200);
-            if ($text === '') throw new GameError('La question ne peut pas être vide.');
+            $q = clean_question($b['text'] ?? '', $b);
             if (!query($db, 'SELECT 1 FROM qc_questions WHERE id = ?', [$id])->fetchColumn()) throw new GameError('Cette question n\'existe plus.');
             try {
-                query($db, 'UPDATE qc_questions SET text = ? WHERE id = ?', [$text, $id]);
+                query($db, 'UPDATE qc_questions SET text = ?, list_values = ?, list_count = ? WHERE id = ?', [$q['text'], list_json($q), $q['listCount'], $id]);
             } catch (PDOException $e) {
                 if (($e->errorInfo[1] ?? 0) === 1062) throw new GameError('Cette question est déjà dans le pool.');
                 throw $e;
             }
-            return ['text' => $text];
+            return $q;
 
         case 'delete':
             if (role($db, $conf, $b['code'] ?? null) !== 'admin') throw new GameError('Réservé à l\'admin.');
@@ -209,6 +220,10 @@ function handle(PDO $db, array $conf, string $action, array $b): array
             $pid = need_player($db, $room, $token);
             return with_room($db, $room, function ($g) use ($pid) { $g->play($pid); return []; });
 
+        case 'like':
+            $pid = need_player($db, $room, $token);
+            return with_room($db, $room, function ($g) use ($pid, $b) { $g->like($pid, $b['duel'] ?? null, ($b['on'] ?? null) === true); return []; });
+
         // ---------- Hôte ----------
         case 'start':
             return with_room($db, $room, function ($g) { $g->start(); return []; }, $host);
@@ -245,7 +260,7 @@ try {
     try {
         $out = handle($db, $conf, $action, is_array($body) ? $body : []);
     } catch (PDOException $e) {
-        if ($e->getCode() !== '42S02') throw $e; // tables absentes : premier lancement
+        if (!in_array($e->getCode(), ['42S02', '42S22'], true)) throw $e; // table ou colonne absente : premier lancement ou mise à jour
         install($db);
         $out = handle($db, $conf, $action, is_array($body) ? $body : []);
     }

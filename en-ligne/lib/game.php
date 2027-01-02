@@ -12,6 +12,7 @@ class Game
     const MIN_PLAYERS = 3;
     const MAX_PLAYERS = 8;      // au-delà, on rejoint comme spectateur votant
     const MAX_ANSWER = 120;
+    const RECENT = 43200;       // une question jouée il y a moins de 12 h ne revient qu'en dernier recours
     const BLANK = 0;            // « joueur » qui reçoit les votes blancs (les vrais commencent à 1)
     const GONE_AFTER = 12;      // secondes sans nouvelles avant de ne plus attendre un téléphone
     const ANSWER_GRACE = 2000;  // marge pour recevoir les brouillons en fin de chrono
@@ -151,7 +152,7 @@ class Game
         $qs = $this->pickQuestions(count($groups));
         $this->s['duels'] = [];
         foreach ($groups as $k => $authors) {
-            $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'q' => $qs[$k], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
+            $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'q' => $qs[$k]['text'], 'qid' => $qs[$k]['id'], 'likes' => [], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
         }
         $this->go('intro', $this->s['cfg']['introTime']);
     }
@@ -171,14 +172,18 @@ class Game
         if ($own) {
             $free = self::shuffled(array_values(array_diff($own, $this->s['used'])));
             $rest = self::shuffled(array_values(array_intersect($own, $this->s['used'])));
-            $picked = array_slice(array_merge($free, $rest), 0, $n);
-            $this->s['used'] = array_slice(array_values(array_unique(array_merge($this->s['used'], $picked))), -2000);
+            $texts = array_slice(array_merge($free, $rest), 0, $n);
+            $this->s['used'] = array_slice(array_values(array_unique(array_merge($this->s['used'], $texts))), -2000);
+            $picked = array_map(fn($t) => ['id' => null, 'text' => $t], $texts);
         } else {
-            // Les questions les moins jouées d'abord : pas de répétition d'une soirée à l'autre.
-            $rows = query($this->db, 'SELECT id, text FROM qc_questions ORDER BY uses, RAND() LIMIT ' . $n)->fetchAll();
+            // Tirage au sort pondéré : chaque like augmente les chances d'une question, chaque passage les réduit.
+            $recent = time() - self::RECENT;
+            $rows = query($this->db, 'SELECT id, text, list_values, list_count FROM qc_questions
+                ORDER BY last_used > ?, IF(last_used > ?, last_used, 0), -LOG(1 - RAND()) * (1 + uses) / (1 + likes)
+                LIMIT ' . $n, [$recent, $recent])->fetchAll();
             if (!$rows) throw new GameError('Le pool de questions est vide.');
-            foreach ($rows as $r) query($this->db, 'UPDATE qc_questions SET uses = uses + 1 WHERE id = ?', [$r['id']]);
-            $picked = self::shuffled(array_column($rows, 'text'));
+            foreach ($rows as $r) query($this->db, 'UPDATE qc_questions SET uses = uses + 1, last_used = ? WHERE id = ?', [time(), $r['id']]);
+            $picked = self::shuffled($rows);
         }
         $names = array_column($this->contenders(), 'name');
         $out = [];
@@ -186,9 +191,26 @@ class Game
             // Plusieurs {joueur} dans une question : des joueurs différents, tant qu'il y en a assez.
             $who = self::shuffled($names);
             $k = 0;
-            $out[] = preg_replace_callback('/\{joueur\}/iu', function () use ($who, &$k) { return $who[$k++ % count($who)]; }, $picked[$i % count($picked)]);
+            $q = $picked[$i % count($picked)];
+            $text = self::fillList($q['text'], json_decode($q['list_values'] ?? '[]', true) ?: [], (int) ($q['list_count'] ?? 0));
+            $text = preg_replace_callback('/\{joueur\}/iu', function () use ($who, &$k) { return $who[$k++ % count($who)]; }, $text);
+            $out[] = ['id' => $q['id'], 'text' => $text];
         }
         return $out;
+    }
+
+    // Remplace {liste} par $count valeurs tirées au hasard : « a, b et c ». Un second {liste} prend les suivantes.
+    private static function fillList(string $text, array $values, int $count): string
+    {
+        if (!$values) return $text;
+        $values = self::shuffled($values);
+        $k = 0;
+        return preg_replace_callback('/\{liste\}/iu', function () use ($values, $count, &$k) {
+            $take = [];
+            for ($i = 0; $i < min($count, count($values)); $i++) $take[] = $values[$k++ % count($values)];
+            $last = array_pop($take);
+            return $take ? implode(', ', $take) . ' et ' . $last : $last;
+        }, $text);
     }
 
     private function openVote(int $i): void
@@ -326,6 +348,16 @@ class Game
         $this->tick();
     }
 
+    public function like(int $pid, $duelId, bool $on): void
+    {
+        $d = in_array($this->s['phase'], ['vote', 'reveal'], true) ? $this->duel() : null;
+        if (!$d || $d['id'] !== $duelId || !($d['qid'] ?? null)) throw new GameError('Trop tard !');
+        if (in_array($pid, $d['likes'], true) === $on) return;
+        $this->s['duels'][$this->s['di']]['likes'] = $on ? [...$d['likes'], $pid] : array_values(array_diff($d['likes'], [$pid]));
+        query($this->db, 'UPDATE qc_questions SET likes = ' . ($on ? 'likes + 1' : 'IF(likes > 0, likes - 1, 0)') . ' WHERE id = ?', [$d['qid']]);
+        $this->dirty = true;
+    }
+
     // ---------- Vues ----------
 
     private function ranking(): array
@@ -368,6 +400,7 @@ class Game
             $v['question'] = $this->duel()['q'];
             $v['result'] = $this->duel()['result'];
             $v['blank'] = $this->duel()['blank'] ?? null;
+            $v['likes'] = count($this->duel()['likes'] ?? []);
         }
         if ($phase === 'scores' || $phase === 'end') $v['ranking'] = $this->ranking();
         return $v;
@@ -413,6 +446,10 @@ class Game
                 'winner' => !$blank['won'] && $best > 0 && $r['percent'] === $best,
             ], $d['result'], $d['order']);
             usort($v['result'], fn($a, $b) => $b['percent'] <=> $a['percent']);
+        }
+        if (in_array($v['phase'], ['vote', 'reveal'], true)) {
+            $v['duel'] = $this->duel()['id'];
+            $v['liked'] = ($this->duel()['qid'] ?? null) ? in_array($pid, $this->duel()['likes'], true) : null; // null : question hors du pool
         }
         if (in_array($v['phase'], ['answer', 'vote', 'scores', 'end'], true)) {
             $v['ranking'] = array_map(fn($r) => array_diff_key($r, ['id' => 0]) + ['mine' => $r['id'] === $pid], $ranking);

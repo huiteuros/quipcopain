@@ -25,6 +25,8 @@ Elle fonctionne sur un hébergement mutualisé Apache.
 | `/host.html` | Créer une room et afficher le grand écran |
 | `/questions.html` | Ajouter des questions au pool |
 
+Dans une question, `{joueur}` est remplacé par le pseudo d'un participant, et `{liste}` par une ou plusieurs valeurs tirées d'une liste définie par l'auteur de la question. Pendant le vote et le résultat, les joueurs peuvent liker la question : elle ressort alors plus souvent.
+
 Le **code copains** permet de créer une room et d'ajouter des questions. Le **code admin** permet aussi de voir et de supprimer les questions.
 
 `config.php` contient des secrets : il est ignoré par Git et ne doit pas être publié.

@@ -108,6 +108,24 @@ function answerForm(v) {
   box.focus();
 }
 
+// Aimer la question (pas les réponses) : elle ressortira plus souvent. Absent si elle vient des réglages de la manche.
+function likeButton(v) {
+  if (v.liked === null || v.liked === undefined) return null;
+  let on = v.liked;
+  const b = h('button', { className: 'aimer', onclick: async () => {
+    b.disabled = true;
+    try { await api('like', { room, token, duel: v.duel, on: !on }); on = !on; draw(); }
+    catch (x) { b.textContent = x.message; return; }
+    b.disabled = false;
+  } });
+  const draw = () => {
+    b.textContent = on ? '♥ Question likée' : '♡ Liker la question';
+    b.setAttribute('aria-pressed', on);
+  };
+  draw();
+  return b;
+}
+
 function voteForm(v) {
   const err = h('p', { className: 'erreur', role: 'alert' });
   show('v' + v.step, h('p', null, 'Votez pour votre préférée'), h('h2', null, v.question),
@@ -118,7 +136,7 @@ function voteForm(v) {
     v.blank && h('button', { className: 'choix blanc', onclick: async () => {
       try { await api('vote', { room, token, duel: v.duel, choice: 'blank' }); refresh(); }
       catch (x) { err.textContent = x.message; }
-    } }, 'Vote blanc', h('small', null, `S'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`)), err);
+    } }, 'Vote blanc', h('small', null, `S'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`)), err, likeButton(v));
 }
 
 const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
@@ -144,7 +162,7 @@ function verdict(v) {
       r.myVote && h('p', null, 'Votre vote'))),
     v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
       h('div', { className: 'detail' }, h('span', null, 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
-      v.blank.mine && h('p', null, 'Votre vote')));
+      v.blank.mine && h('p', null, 'Votre vote')), likeButton(v));
 }
 
 // Bouton du premier arrivé, ou nom de celui qui peut lancer.
@@ -172,8 +190,8 @@ function render(v) {
       if (!v.me.playing) return wait('s', 'Vous êtes spectateur', 'Vous pourrez voter, et jouer à la prochaine partie.', rankingList(v));
       return v.todo ? answerForm(v) : wait('d', 'C\'est envoyé !', 'On attend les autres.', rankingList(v));
     case 'vote':
-      if (v.voted) return wait('w', 'A voté !', 'On attend les autres.', rankingList(v));
-      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.', rankingList(v));
+      if (v.voted) return wait('w', 'A voté !', 'On attend les autres.', [likeButton(v), rankingList(v)]);
+      return v.canVote ? voteForm(v) : wait('n', 'C\'est votre duel', 'Les autres votent. Restez digne.', [likeButton(v), rankingList(v)]);
     case 'reveal': return verdict(v);
     case 'scores':
     case 'end':
