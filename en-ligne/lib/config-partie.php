@@ -80,6 +80,7 @@ function clean_config($c): array
             'name' => clean_text($r['name'] ?? '', 40) ?: $n,
             'announcement' => clean_text($r['announcement'] ?? '', 200),
             'blankVote' => (bool) ($r['blankVote'] ?? true), // sans effet en finale
+            'quests' => (bool) ($r['quests'] ?? true), // quêtes cachées
             'points' => $int($r['points'] ?? null, 100000, "$n, points"),
             'bonus' => $int($r['bonus'] ?? null, 100000, "$n, bonus"),
             'answerTime' => $int($r['answerTime'] ?? null, 1800, "$n, temps de réponse"),

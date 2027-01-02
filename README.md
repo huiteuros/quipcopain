@@ -27,6 +27,8 @@ Elle fonctionne sur un hébergement mutualisé Apache.
 
 Dans une question, `{joueur}` est remplacé par le pseudo d'un participant, et `{liste}` par une ou plusieurs valeurs tirées d'une liste définie par l'auteur de la question. Pendant le vote et le résultat, les joueurs peuvent liker la question : elle ressort alors plus souvent.
 
+Chaque manche peut aussi donner une quête cachée à chaque joueur : obtenir le vote d'un autre joueur, pour un bonus de 80 % des points de la question.
+
 Le **code copains** permet de créer une room et d'ajouter des questions. Le **code admin** permet aussi de voir et de supprimer les questions.
 
 `config.php` contient des secrets : il est ignoré par Git et ne doit pas être publié.

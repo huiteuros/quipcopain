@@ -83,6 +83,7 @@ const scenes = {
     h('h1', null, v.round.name),
     v.round.announcement && h('p', { className: 'grand' }, v.round.announcement),
     h('p', { className: 'grand' }, `${points(v.round.points)} points à partager par question` + (v.round.bonus ? `, et ${points(v.round.bonus)} de bonus pour un vote unanime.` : '.')),
+    v.questPoints > 0 && h('p', { className: 'grand' }, `Une quête cachée attend chaque joueur sur son téléphone : ${points(v.questPoints)} points à la clé.`),
   ],
   answer: (v) => [
     h('h1', null, 'À vos téléphones !'),
@@ -104,9 +105,15 @@ const scenes = {
     v.blank?.percent > 0 && h('div', { className: 'reponse' + (v.blank.won ? ' gagnante' : '') },
       h('div', { className: 'detail' }, h('span', null, v.blank.won ? 'Le vote blanc gagne !' : 'Vote blanc'), h('span', null, v.blank.percent + ' %')),
       h('p', null, 'Votes : ' + v.blank.voters.join(', '))),
+    v.quests?.length > 0 && h('div', { className: 'quetes' }, v.quests.map((q) => h('p', null, questLine(q)))),
     v.likes > 0 && h('p', null, `♥ Question likée par ${v.likes} ${v.likes > 1 ? 'joueurs' : 'joueur'}`),
   ],
-  scores: (v) => [h('h2', null, 'Classement'), rankingList(v)],
+  scores: (v) => {
+    const names = (done) => v.quests.filter((q) => q.done === done).map((q) => `${q.name} (vote ${elide('de', q.target)})`).join(', ');
+    return [h('h2', null, 'Classement'), rankingList(v), v.quests?.length > 0 && h('div', { className: 'quetes' },
+      h('p', null, h('strong', null, 'Quêtes réussies : '), names(true) || 'aucune'),
+      h('p', null, h('strong', null, 'Quêtes ratées : '), names(false) || 'aucune'))];
+  },
   end: (v) => {
     const win = v.ranking.filter((r) => r.rank === 1).map((r) => r.name);
     return [h('h1', null, win.length > 1 ? `Égalité : ${win.join(' et ')}` : `${win[0]} gagne !`), rankingList(v)];
@@ -215,6 +222,9 @@ function roundCard(r, i) {
       numberField('Temps de vote (s)', r, 'voteTime'),
       numberField('Affichage du résultat (s)', r, 'revealTime')),
     blank,
+    h('label', { className: 'case' },
+      h('input', { type: 'checkbox', checked: r.quests, onchange: (e) => { r.quests = e.target.checked; } }),
+      'Quêtes cachées : chaque joueur doit obtenir le vote d\'un autre, pour un bonus de 80 % des points de la question'),
     h('details', { open: r.questions.length > 0 }, h('summary', null, 'Questions propres à cette manche'),
       questionsField('Une par ligne. Vide : le pool commun est utilisé', r, 5)));
 }
@@ -225,7 +235,7 @@ function drawSettings() {
     h('h1', null, 'Réglages'),
     h('section', null, h('h2', null, 'Manches'), cfg.rounds.map(roundCard),
       h('div', null, h('button', { disabled: cfg.rounds.length >= 10, onclick: () => {
-        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, revealTime: 9, blankVote: true, questions: [] });
+        cfg.rounds.push({ type: 'duel', name: `Manche ${cfg.rounds.length + 1}`, announcement: '', points: 1000, bonus: 250, answerTime: 90, voteTime: 20, revealTime: 9, blankVote: true, quests: true, questions: [] });
         drawSettings();
       } }, 'Ajouter une manche'))),
     h('section', null, h('h2', null, 'Autres durées'),

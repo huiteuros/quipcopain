@@ -24,6 +24,9 @@ async function api(action, body) {
 
 const points = (n) => n.toLocaleString('fr-FR');
 const gain = (n) => (n < 0 ? '−' : '+') + points(Math.abs(n));
+// « que » et « de » devant un pseudo : qu'Eva, d'Eva, de Zoé.
+const elide = (word, name) => (/^[aeiouàâäéèêëîïôöùûü]/i.test(name) ? word.slice(0, -1) + '\'' : word + ' ') + name;
+const questLine = (q) => `Quête réussie : ${q.name} a obtenu le vote ${elide('de', q.target)} (${gain(q.points)})`;
 const roomFromUrl = () => (new URLSearchParams(location.search).get('r') || '').toUpperCase().slice(0, 4);
 const pageUrl = (page, room) => new URL((page || './') + (room ? '?r=' + room : ''), location.href).href;
 
