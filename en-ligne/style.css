@@ -1,38 +1,40 @@
 /* Blanc, noir, et un seul jaune pour ce qui compte. */
-:root { --noir: #111; --gris: #666; --trait: #ddd; --jaune: #ffd02e; }
+:root { --noir: #111; --gris: #666; --trait: #ddd; --jaune: #ffd02e; --fond: #fff; --erreur: #b3200f; }
+/* Mode sombre, choisi par theme.js sur les pages pour téléphone. Le grand écran reste clair. */
+:root[data-theme=dark] { --noir: #f2f2f2; --gris: #a8a8a8; --trait: #3a3a3a; --fond: #121212; --erreur: #ff8a75; color-scheme: dark; }
 * { box-sizing: border-box; }
 html { color-scheme: light; }
-body { margin: 0; min-height: 100dvh; background: #fff; color: var(--noir); font: 18px/1.45 "Segoe UI", system-ui, sans-serif; }
+body { margin: 0; min-height: 100dvh; background: var(--fond); color: var(--noir); font: 18px/1.45 "Segoe UI", system-ui, sans-serif; }
 h1, h2, h3 { font-weight: 700; line-height: 1.12; margin: 0; text-wrap: balance; }
 p { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; border: 1px solid var(--trait); border-radius: 8px; background: #fff; padding: .6em 1.1em; font-weight: 600; }
+button { cursor: pointer; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); padding: .6em 1.1em; font-weight: 600; }
 button:hover:not(:disabled) { border-color: var(--noir); }
 button:disabled { opacity: .45; cursor: default; }
-button.fort { background: var(--jaune); border-color: var(--jaune); }
-input, textarea, select { width: 100%; border: 1px solid #888; border-radius: 8px; background: #fff; padding: .5em .65em; }
+button.fort { background: var(--jaune); color: #111; border-color: var(--jaune); }
+input, textarea, select { width: 100%; border: 1px solid #888; border-radius: 8px; background: var(--fond); padding: .5em .65em; }
 textarea { resize: none; }
 #reglages textarea { resize: vertical; }
 .texte, .choix { white-space: pre-line; }
 :focus-visible { outline: 3px solid var(--noir); outline-offset: 2px; }
-.erreur { color: #b3200f; font-weight: 600; min-height: 1.5em; }
+.erreur { color: var(--erreur); font-weight: 600; min-height: 1.5em; }
 [hidden] { display: none !important; }
 
 /* ---------- Écran hôte ---------- */
 .hote { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; padding: clamp(16px, 2.5vw, 40px); gap: 24px; }
 .bandeau { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 64px; color: var(--gris); font-size: clamp(18px, 1.5vw, 26px); }
 .chrono { color: var(--noir); font-weight: 700; font-size: clamp(32px, 3.6vw, 60px); line-height: 1; font-variant-numeric: tabular-nums; padding: .12em .3em; border-radius: 8px; }
-.chrono.urgent { background: var(--jaune); }
+.chrono.urgent { background: var(--jaune); color: #111; }
 .scene { display: grid; align-content: center; gap: clamp(20px, 2.6vw, 40px); width: 100%; max-width: 1400px; margin: 0 auto; }
 .scene > h1 { font-size: clamp(36px, 5vw, 84px); }
 .scene > h2 { font-size: clamp(28px, 3.5vw, 58px); }
 .grand { font-size: clamp(20px, 1.9vw, 32px); }
 .barre { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-.adresse { font-weight: 700; font-size: clamp(28px, 4vw, 68px); background: var(--jaune); padding: .2em .45em; border-radius: 8px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.adresse { font-weight: 700; font-size: clamp(28px, 4vw, 68px); background: var(--jaune); color: #111; padding: .2em .45em; border-radius: 8px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 .joueurs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin: 0; padding: 0; }
 .joueurs li { display: flex; align-items: center; gap: .5em; border: 1px solid var(--trait); border-radius: 8px; padding: .35em .8em; font-weight: 600; font-size: clamp(18px, 1.7vw, 28px); }
 .joueurs li.absent { opacity: .5; }
-.joueurs li.fini { background: var(--jaune); border-color: var(--jaune); }
+.joueurs li.fini { background: var(--jaune); color: #111; border-color: var(--jaune); }
 .joueurs button { border: 0; padding: 0 .3em; background: none; }
 .reponses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: clamp(14px, 1.6vw, 26px); }
 .reponse { border: 1px solid #aaa; border-radius: 8px; padding: clamp(18px, 2vw, 34px); display: grid; gap: 14px; align-content: start; overflow-wrap: anywhere; }
@@ -42,7 +44,7 @@ textarea { resize: none; }
 .coup { font-weight: 700; font-size: clamp(18px, 1.5vw, 26px); }
 .classement { list-style: none; margin: 0; padding: 0; }
 .classement li { display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; border-bottom: 1px solid var(--trait); padding: .4em .6em; font-size: clamp(20px, 2.1vw, 36px); font-variant-numeric: tabular-nums; }
-.classement li.premier, .classement li.moi { background: var(--jaune); border-color: var(--jaune); border-radius: 8px; font-weight: 700; }
+.classement li.premier, .classement li.moi { background: var(--jaune); color: #111; border-color: var(--jaune); border-radius: 8px; font-weight: 700; }
 
 /* ---------- Réglages ---------- */
 .reglages { max-width: 960px; margin: 0 auto; padding: 32px 20px 0; display: grid; gap: 40px; }
@@ -55,7 +57,7 @@ textarea { resize: none; }
 .manche header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .manche header button { padding: .3em .7em; }
 .manche summary { cursor: pointer; margin-bottom: 8px; }
-.pied { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--trait); padding: 14px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.pied { position: sticky; bottom: 0; background: var(--fond); border-top: 1px solid var(--trait); padding: 14px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 
 /* ---------- Téléphone ---------- */
 .tel { max-width: 560px; margin: 0 auto; min-height: 100dvh; padding: 18px; display: grid; grid-template-rows: auto 1fr; gap: 18px; }
@@ -85,7 +87,7 @@ small { display: block; color: var(--gris); font-size: 15px; }
 .tel .reponse { padding: 16px; gap: 8px; }
 .tel .reponse .texte { font-size: 20px; }
 .tel .detail, .tel .classement li { font-size: 18px; }
-.reponse.gagnante { background: var(--jaune); border-color: var(--jaune); }
+.reponse.gagnante { background: var(--jaune); color: #111; border-color: var(--jaune); }
 .qr { width: min(100%, 260px); height: auto; }
 @media (min-width: 800px) {
   .scene:has(> .qr) { grid-template-columns: 1fr auto; column-gap: 48px; }
@@ -105,9 +107,9 @@ small { display: block; color: var(--gris); font-size: 15px; }
 .variable { display: grid; gap: 12px; width: 100%; border-left: 4px solid var(--jaune); padding-left: 14px; }
 .variable input { max-width: 6em; }
 .aimer { justify-self: start; }
-.aimer[aria-pressed=true] { background: var(--jaune); border-color: var(--jaune); }
+.aimer[aria-pressed=true] { background: var(--jaune); color: #111; border-color: var(--jaune); }
 .quete { border: 2px solid var(--noir); border-radius: 8px; padding: 12px 16px; display: grid; gap: 4px; }
-.quete.reussie { background: var(--jaune); border-color: var(--jaune); font-weight: 600; }
+.quete.reussie { background: var(--jaune); color: #111; border-color: var(--jaune); font-weight: 600; }
 .quetes { display: grid; gap: 6px; font-size: clamp(18px, 1.5vw, 26px); }
 /* Plus de 8 joueurs : tout doit tenir sur le grand écran sans défiler. */
 @media (min-width: 1000px) {
@@ -120,3 +122,8 @@ small { display: block; color: var(--gris); font-size: 15px; }
   .foule .reponse p { font-size: clamp(14px, .9vw, 18px); }
   .hote .classement:has(li:nth-child(9)) { display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, auto); grid-auto-columns: 1fr; column-gap: 48px; }
 }
+.theme { flex: none; width: 44px; height: 44px; padding: 0; font-size: 20px; line-height: 1; color: var(--noir); }
+.theme.coin { position: absolute; top: 24px; right: 16px; }
+.reglages:has(> h1:first-child) > h1 { padding-right: 52px; }
+.tel .bandeau { gap: 12px; }
+.tel #moi { flex: 1; min-width: 0; overflow-wrap: anywhere; }
