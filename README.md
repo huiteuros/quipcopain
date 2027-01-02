@@ -1,6 +1,6 @@
 # Quipcopain
 
-Un jeu de soirée en français : chacun répond à des questions absurdes sur son téléphone, puis tout le monde vote pour la réponse la plus drôle sur le grand écran. De 3 à 8 joueurs, plus des spectateurs qui votent.
+Un jeu de soirée en français : chacun répond à des questions absurdes sur son téléphone, puis tout le monde vote pour la réponse la plus drôle sur le grand écran. De 3 à 12 joueurs, plus des spectateurs qui votent.
 
 Les manches, les points, les temps et les questions sont réglables depuis l'écran hôte.
 
@@ -26,6 +26,8 @@ Elle fonctionne sur un hébergement mutualisé Apache.
 | `/questions.html` | Ajouter des questions au pool |
 
 Dans une question, `{joueur}` est remplacé par le pseudo d'un participant, et `{liste}` par une ou plusieurs valeurs tirées d'une liste définie par l'auteur de la question. Pendant le vote et le résultat, les joueurs peuvent liker la question : elle ressort alors plus souvent.
+
+Une manche se joue en duels (deux joueurs par question), en trios (trois joueurs par question), tous sur la même question, ou en medley (un mélange des trois, avec trois questions par joueur). En duel, les deux auteurs ne votent pas ; dans les autres formats, tout le monde vote, mais pas pour soi.
 
 Chaque manche peut aussi cacher une ou plusieurs quêtes, chacune sur la réponse d'un joueur (obtenir le vote d'un joueur précis, ne recevoir aucun vote, faire gagner le vote blanc ou gagner avec un seul mot), pour un bonus de 80 % des points de la question.
 

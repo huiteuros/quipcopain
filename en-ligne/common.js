@@ -26,6 +26,8 @@ const points = (n) => n.toLocaleString('fr-FR');
 const gain = (n) => (n < 0 ? '−' : '+') + points(Math.abs(n));
 // « que » et « de » devant un pseudo : qu'Eva, d'Eva, de Zoé.
 const elide = (word, name) => (/^[aeiouàâäéèêëîïôöùûü]/i.test(name) ? word.slice(0, -1) + '\'' : word + ' ') + name;
+const formatNames = { duel: 'Duel', trio: 'Trio', finale: 'Tout le monde' };
+const inFull = (n) => ['zéro', 'un', 'deux', 'trois'][n] ?? n;
 const questGoal = (q) => ({
   vote: () => 'obtenir le vote ' + elide('de', q.target),
   boude: () => 'ne recevoir aucun vote',

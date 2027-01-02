@@ -67,7 +67,7 @@ function playersList(v, kick) {
 const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
   h('li', { className: r.rank === 1 ? 'premier' : '' }, h('span', null, r.rank + '.'), h('span', null, r.name), h('span', null, points(r.score)))));
 
-const answersClass = (n) => 'reponses' + (n === 2 ? ' duo' : n > 4 ? ' beaucoup' : '');
+const answersClass = (n) => 'reponses' + (n === 2 ? ' duo' : n > 8 ? ' beaucoup foule' : n > 4 ? ' beaucoup' : '');
 
 const scenes = {
   lobby: (v) => [
@@ -90,10 +90,11 @@ const scenes = {
     playersList({ players: v.players.filter((p) => p.playing) }),
   ],
   vote: (v) => [
+    v.round.type === 'medley' && h('p', { className: 'grand' }, formatNames[v.format]),
     h('h2', null, v.question),
     h('div', { className: answersClass(v.options.length) }, v.options.map((t) => h('div', { className: 'reponse' }, h('div', { className: 'texte' }, t)))),
     h('p', { className: 'grand' }, `Votes : ${v.votes} sur ${v.voters}`),
-    v.blank && h('p', null, `Vote blanc possible : s'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`),
+    v.blank && h('p', null, `Vote blanc possible : s'il gagne, les ${inFull(v.options.length)} joueurs perdent ${points(v.round.points)} points.`),
   ],
   reveal: (v) => [
     h('h2', null, v.question),
@@ -203,7 +204,7 @@ function roundCard(r, i) {
   const swap = (j) => { [cfg.rounds[i], cfg.rounds[j]] = [cfg.rounds[j], cfg.rounds[i]]; drawSettings(); };
   const blank = h('label', { className: 'case', hidden: r.type === 'finale' },
     h('input', { type: 'checkbox', checked: r.blankVote, onchange: (e) => { r.blankVote = e.target.checked; } }),
-    'Autoriser le vote blanc : s\'il gagne, les deux joueurs perdent les points de la question');
+    'Autoriser le vote blanc : s\'il gagne, les joueurs en face perdent les points de la question');
   return h('div', { className: 'manche' },
     h('header', null, h('h3', null, `Manche ${i + 1}`), h('div', { className: 'barre' },
       h('button', { disabled: i === 0, 'aria-label': `Monter la manche ${i + 1}`, onclick: () => swap(i - 1) }, '↑'),
@@ -213,6 +214,8 @@ function roundCard(r, i) {
       textField('Nom', r, 'name', 40),
       h('label', null, 'Format', h('select', { onchange: (e) => { r.type = e.target.value; blank.hidden = r.type === 'finale'; } },
         h('option', { value: 'duel', selected: r.type === 'duel' }, 'Duels (2 questions chacun)'),
+        h('option', { value: 'trio', selected: r.type === 'trio' }, 'Trios (3 questions chacun)'),
+        h('option', { value: 'medley', selected: r.type === 'medley' }, 'Medley des trois (3 questions chacun)'),
         h('option', { value: 'finale', selected: r.type === 'finale' }, 'Tous sur la même question')))),
     textField('Annonce', r, 'announcement', 200),
     h('div', { className: 'champs' },

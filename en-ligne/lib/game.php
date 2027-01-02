@@ -10,7 +10,7 @@ function now_ms(): int
 class Game
 {
     const MIN_PLAYERS = 3;
-    const MAX_PLAYERS = 8;      // au-delà, on rejoint comme spectateur votant
+    const MAX_PLAYERS = 12;     // au-delà, on rejoint comme spectateur votant
     const MAX_ANSWER = 120;
     const RECENT = 43200;       // une question jouée il y a moins de 12 h ne revient qu'en dernier recours
     const BLANK = 0;            // « joueur » qui reçoit les votes blancs (les vrais commencent à 1)
@@ -143,42 +143,88 @@ class Game
         $this->start();
     }
 
+    // Format d'une question : duel, trio ou finale (tout le monde). Dans un medley, il change à chaque question.
+    private function format(array $d): string
+    {
+        return $d['type'] ?? $this->round()['type'];
+    }
+
+    // Qui répond à quoi : une liste de [format, auteurs].
+    private function groups(array $ids): array
+    {
+        $type = $this->round()['type'];
+        $n = count($ids);
+        if ($type === 'finale') return [['finale', $ids]];
+        if ($type === 'medley') return self::medley($ids);
+        // Les joueurs sont en cercle : la question n° k va au joueur k et à ses voisins suivants.
+        // Chacun a donc deux questions en duel, trois en trio.
+        $size = $type === 'trio' ? 3 : 2;
+        return array_map(fn($k) => [$type, array_map(fn($i) => $ids[($k + $i) % $n], range(0, $size - 1))], array_keys($ids));
+    }
+
+    // Medley : chacun répond à deux questions en duel ou en trio, plus une question commune.
+    // Il faut donc 2 × duels + 3 × trios = 2 × joueurs, avec les deux formats présents (impossible à 3 joueurs : que des duels).
+    private static function medley(array $ids): array
+    {
+        $n = count($ids);
+        $mixes = [];
+        for ($trios = 2; 3 * $trios < 2 * $n; $trios += 2) $mixes[] = [intdiv(2 * $n - 3 * $trios, 2), $trios];
+        [$duels, $trios] = $mixes ? $mixes[random_int(0, count($mixes) - 1)] : [$n, 0];
+        $sizes = array_merge(array_fill(0, $duels, 2), array_fill(0, $trios, 3));
+        // On remplit les places avec deux tours de table. On recommence si un joueur tombe deux fois
+        // dans le même groupe, ou si deux groupes sont identiques ; au pire, le même tour répété convient toujours.
+        for ($try = 0; $try < 200; $try++) {
+            $seats = array_merge($ids, $try < 199 ? self::shuffled($ids) : $ids);
+            $groups = $keys = [];
+            $ok = true;
+            foreach (self::shuffled($sizes) as $size) {
+                $g = array_splice($seats, 0, $size);
+                $ok = $ok && count(array_unique($g)) === $size;
+                $groups[] = [$size === 3 ? 'trio' : 'duel', $g];
+                sort($g);
+                $keys[] = implode('-', $g);
+            }
+            if ($ok && count(array_unique($keys)) === count($keys)) break;
+        }
+        $groups[] = ['finale', $ids];
+        return self::shuffled($groups);
+    }
+
     private function startRound(int $i): void
     {
         $this->s['ri'] = $i;
         $this->s['di'] = 0;
         $ids = self::shuffled(array_column($this->contenders(), 'id'));
-        $n = count($ids);
-        // Duel : chacun affronte son voisin de gauche et celui de droite, donc deux questions par joueur.
-        $groups = $this->round()['type'] === 'finale' ? [$ids] : array_map(fn($k) => [$ids[$k], $ids[($k + 1) % $n]], array_keys($ids));
+        $groups = $this->groups($ids);
         $qs = $this->pickQuestions(count($groups));
         $this->s['duels'] = [];
-        foreach ($groups as $k => $authors) {
-            $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'q' => $qs[$k]['text'], 'qid' => $qs[$k]['id'], 'likes' => [], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
+        foreach ($groups as $k => [$format, $authors]) {
+            $this->s['duels'][] = ['id' => "{$this->s['step']}-$k", 'type' => $format, 'q' => $qs[$k]['text'], 'qid' => $qs[$k]['id'], 'likes' => [], 'authors' => $authors, 'answers' => [], 'order' => [], 'votes' => [], 'result' => null];
         }
         $this->s['quests'] = ($this->round()['quests'] ?? true) ? $this->dealQuests($ids) : [];
         $this->go('intro', $this->s['cfg']['introTime']);
     }
 
     // Quêtes cachées, chacune liée à une seule réponse : au moins une par manche, les autres sont occasionnelles.
-    // Jamais deux dans le même duel ni pour le même joueur : le duel n° k oppose $ids[k] à son voisin,
-    // et la quête va toujours du même côté. En finale, plusieurs joueurs peuvent en avoir une.
+    // Jamais deux pour le même joueur, ni sur la même question (sauf si la manche n'a que la question commune).
     private function dealQuests(array $ids): array
     {
-        $types = ['vote', 'boude', 'minimaliste'];
-        if ($this->blankAllowed()) $types[] = 'rebelle';
-        $deck = [];
-        while (count($deck) < count($ids)) $deck = array_merge($deck, self::shuffled($types));
-        $finale = $this->round()['type'] === 'finale';
-        $side = random_int(0, 1);
-        $quests = [];
-        foreach (self::shuffled(array_keys($ids)) as $k) {
+        $slots = self::shuffled($this->round()['type'] === 'finale' ? array_fill(0, count($ids), 0) : array_keys($this->s['duels']));
+        $deck = $quests = [];
+        foreach ($slots as $k) {
             if ($quests && random_int(1, 100) > self::QUEST_CHANCE) continue;
-            $id = $ids[($k + $side) % count($ids)];
-            $duel = $finale ? 0 : $k;
+            $d = $this->s['duels'][$k];
+            $free = array_values(array_diff($d['authors'], array_keys($quests)));
+            if (!$free) continue;
+            $id = self::shuffled($free)[0];
+            $allowed = array_merge(['vote', 'boude', 'minimaliste'], $this->blankAllowed($d) ? ['rebelle'] : []);
+            // Un type déjà sorti ne revient qu'une fois les autres passés.
+            $left = array_values(array_diff($allowed, $deck));
+            if (!$left) [$left, $deck] = [$allowed, []];
+            $type = $deck[] = self::shuffled($left)[0];
             // La cible doit pouvoir voter sur cette réponse.
-            $voters = array_values(array_diff($ids, $finale ? [$id] : $this->s['duels'][$duel]['authors']));
-            $quests[$id] = ['type' => $deck[$k], 'duel' => $duel, 'target' => $deck[$k] === 'vote' ? self::shuffled($voters)[0] : null, 'done' => false];
+            $voters = array_values(array_diff($ids, $this->format($d) === 'duel' ? $d['authors'] : [$id]));
+            $quests[$id] = ['type' => $type, 'duel' => $k, 'target' => $type === 'vote' ? self::shuffled($voters)[0] : null, 'done' => false];
         }
         return $quests;
     }
@@ -304,14 +350,15 @@ class Game
         $counts = array_count_values($d['votes']);
         $blankVotes = $counts[self::BLANK] ?? 0;
         unset($counts[self::BLANK]);
-        // Le vote blanc gagne s'il devance chaque joueur : tous deux perdent alors les points de la question.
+        // Le vote blanc gagne s'il devance chaque joueur : tous perdent alors les points de la question.
         $blankWins = $blankVotes > max([0, ...array_values($counts)]);
         $result = [];
         foreach ($d['order'] as $id) {
             $voters = array_keys($d['votes'], $id, true);
             $n = count($voters);
             $share = $forfeit ? 1 : ($total ? $n / $total : 0);
-            $perfect = !$forfeit && $total >= 2 && $n === $total;
+            $others = $total - (isset($d['votes'][$id]) ? 1 : 0); // en trio et en finale, l'auteur vote aussi, mais pas pour lui
+            $perfect = !$forfeit && $others >= 2 && $n === $others;
             $q = $this->s['quests'][$id] ?? [];
             // Le rebelle qui fait gagner le vote blanc est le seul à ne pas perdre de points.
             $rebel = ($q['type'] ?? '') === 'rebelle' && $q['duel'] === $this->s['di'];
@@ -394,12 +441,13 @@ class Game
     private function canVote(int $pid): bool
     {
         $d = $this->duel();
-        return $this->round()['type'] === 'finale' ? (bool) array_diff($d['order'], [$pid]) : !in_array($pid, $d['authors'], true);
+        // En duel, les deux auteurs ne votent pas. Sinon tout le monde vote, mais pas pour soi.
+        return $this->format($d) === 'duel' ? !in_array($pid, $d['authors'], true) : (bool) array_diff($d['order'], [$pid]);
     }
 
-    private function blankAllowed(): bool
+    private function blankAllowed(array $d): bool
     {
-        return $this->round()['type'] === 'duel' && ($this->round()['blankVote'] ?? true);
+        return $this->format($d) !== 'finale' && ($this->round()['blankVote'] ?? true);
     }
 
     public function answer(int $pid, $duelId, $text): void
@@ -418,7 +466,7 @@ class Game
     public function vote(int $pid, $duelId, $choice): void
     {
         if ($this->s['phase'] !== 'vote' || $this->duel()['id'] !== $duelId) throw new GameError('Trop tard !');
-        if ($choice === 'blank') $target = $this->blankAllowed() ? self::BLANK : null;
+        if ($choice === 'blank') $target = $this->blankAllowed($this->duel()) ? self::BLANK : null;
         else $target = is_int($choice) ? ($this->duel()['order'][$choice] ?? null) : null;
         if ($target === null || $target === $pid || !$this->canVote($pid)) throw new GameError('Vote impossible.');
         if (!isset($this->duel()['votes'][$pid])) {
@@ -474,7 +522,8 @@ class Game
             $v['question'] = $d['q'];
             $v['options'] = array_map(fn($id) => $d['answers'][$id], $d['order']);
             $v['votes'] = count($d['votes']);
-            $v['blank'] = $this->blankAllowed();
+            $v['format'] = $this->format($d);
+            $v['blank'] = $this->blankAllowed($d);
             $v['voters'] = count(array_filter($this->s['players'], fn($p) => isset($d['votes'][$p['id']]) || ($this->online($p['id']) && $this->canVote($p['id']))));
         }
         if ($phase === 'reveal') {
@@ -506,7 +555,7 @@ class Game
         }
         if ($v['phase'] === 'answer' && $me['playing']) {
             $left = $this->todo($pid);
-            $v['todo'] = $left ? ['id' => $left[0]['id'], 'q' => $left[0]['q'], 'left' => count($left)] : null;
+            $v['todo'] = $left ? ['id' => $left[0]['id'], 'q' => $left[0]['q'], 'left' => count($left), 'format' => $this->format($left[0])] : null;
         }
         if ($v['phase'] === 'vote') {
             $d = $this->duel();
@@ -514,7 +563,7 @@ class Game
             $v['duel'] = $d['id'];
             $v['canVote'] = $this->canVote($pid);
             $v['voted'] = isset($d['votes'][$pid]);
-            $v['blank'] = $this->blankAllowed();
+            $v['blank'] = $this->blankAllowed($d);
             $v['options'] = array_map(fn($i, $id) => ['i' => $i, 'text' => $d['answers'][$id], 'mine' => $id === $pid], array_keys($d['order']), $d['order']);
         }
         if ($v['phase'] === 'reveal') {

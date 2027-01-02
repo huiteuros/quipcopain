@@ -76,7 +76,7 @@ function clean_config($c): array
         if (!is_array($r)) throw new GameError("$n : réglages illisibles.");
         if (preg_grep('/\{liste\}/iu', clean_lines($r['questions'] ?? [], 200))) throw new GameError("$n : {liste} ne marche que dans le pool commun.");
         $out['rounds'][] = [
-            'type' => ($r['type'] ?? '') === 'finale' ? 'finale' : 'duel',
+            'type' => in_array($r['type'] ?? '', ['trio', 'medley', 'finale'], true) ? $r['type'] : 'duel',
             'name' => clean_text($r['name'] ?? '', 40) ?: $n,
             'announcement' => clean_text($r['announcement'] ?? '', 200),
             'blankVote' => (bool) ($r['blankVote'] ?? true), // sans effet en finale

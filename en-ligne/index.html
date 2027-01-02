@@ -114,7 +114,7 @@ function answerForm(v) {
     catch (x) { err.textContent = x.message; sent = false; }
   };
   show('a' + t.id,
-    h('p', null, t.left > 1 ? `Encore ${t.left} questions` : 'Dernière question'),
+    h('p', null, v.round.type === 'medley' && h('strong', null, formatNames[t.format] + ' · '), t.left > 1 ? `Encore ${t.left} questions` : 'Dernière question'),
     h('h2', null, t.q),
     h('form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
       h('label', { htmlFor: 'rep' }, 'Votre réponse'), box, h('button', { className: 'fort' }, 'Envoyer'), err), questCard(v));
@@ -150,7 +150,7 @@ function voteForm(v) {
     v.blank && h('button', { className: 'choix blanc', onclick: async () => {
       try { await api('vote', { room, token, duel: v.duel, choice: 'blank' }); refresh(); }
       catch (x) { err.textContent = x.message; }
-    } }, 'Vote blanc', h('small', null, `S'il gagne, les deux joueurs perdent ${points(v.round.points)} points.`)), err, likeButton(v), questCard(v));
+    } }, 'Vote blanc', h('small', null, `S'il gagne, les ${inFull(v.options.length)} joueurs perdent ${points(v.round.points)} points.`)), err, likeButton(v), questCard(v));
 }
 
 const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r) =>
@@ -160,7 +160,7 @@ const rankingList = (v) => h('ol', { className: 'classement' }, v.ranking.map((r
 function verdictTitle(v) {
   const winners = v.result.filter((r) => r.winner);
   const mine = v.result.find((r) => r.mine);
-  if (v.blank?.won) return mine ? 'Vote blanc : vous perdez tous les deux !' : 'Le vote blanc gagne !';
+  if (v.blank?.won) return mine?.points < 0 ? `Vote blanc : vous perdez${v.result.every((r) => r.points < 0) ? ` tous les ${inFull(v.result.length)}` : ''} !` : 'Le vote blanc gagne !';
   if (!winners.length) return 'Aucun vote';
   if (mine?.forfeit) return 'Gagné par forfait !';
   if (mine?.winner) return winners.length > 1 ? 'Égalité !' : mine.perfect ? 'Gagné, à l\'unanimité !' : 'Gagné !';
